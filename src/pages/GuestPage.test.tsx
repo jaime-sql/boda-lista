@@ -2,11 +2,13 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import * as deviceProbe from '../ai/device';
 import * as hybrid from '../ai/hybrid';
 import * as sheetLog from '../ai/sheetLog';
 import type { AskContext, AskResult } from '../ai/types';
 import { ToastProvider } from '../components/ToastProvider';
 import * as firebaseConfig from '../firebase/config';
+import { UI_LANG_KEY } from '../lib/uiLang';
 import { GuestPage, UNSURE_LABEL } from './GuestPage';
 
 function deferred() {
@@ -19,7 +21,12 @@ function deferred() {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem(UI_LANG_KEY);
 });
+
+async function chooseSpanish(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /^ES$/ }));
+}
 
 describe('GuestPage', () => {
   it('shows the sheet, the searching state, and the real route', async () => {
@@ -40,6 +47,8 @@ describe('GuestPage', () => {
     );
     expect(screen.getByText(/Hacienda El Sauce/)).toBeTruthy();
     expect(screen.queryByText(/Jardín El Ejemplo/)).toBeNull();
+    expect(screen.getByLabelText('Your question')).toBeTruthy();
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     expect(await screen.findByText('Buscando en la información de la boda…')).toBeTruthy();
@@ -82,6 +91,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), 'What time is the ceremony at Salón El Encanto?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     const userTurn = String(requestAnswer.mock.calls[0]?.[0]);
@@ -110,6 +120,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     expect(await screen.findByText(UNSURE_LABEL)).toBeTruthy();
@@ -130,6 +141,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     for (const label of ['Horario', 'Lugar', 'Vestimenta', 'Parqueo', 'Regalos', 'Contactos']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
@@ -152,7 +164,9 @@ describe('GuestPage', () => {
     expect(screen.queryByText('En la nube')).toBeNull();
     expect(screen.queryByText('En tu teléfono')).toBeNull();
     expect(screen.queryByText(UNSURE_LABEL)).toBeNull();
-    expect(screen.getAllByText(/16:00 Ceremonia \/ Ceremony, Jardín Principal/)).toHaveLength(2);
+    expect(screen.getByText(/16:00 Ceremonia, Jardín Principal/)).toBeTruthy();
+    expect(screen.getByText(/16:00 Ceremony, Jardín Principal/)).toBeTruthy();
+    expect(screen.queryByText(/Ceremonia \/ Ceremony/)).toBeNull();
     expect(screen.getByText(/The wedding is at Hacienda El Sauce, Km 12.5 Carretera a La Libertad/)).toBeTruthy();
     expect(screen.getByText(/25 minutos en carro del centro de Santa Tecla/)).toBeTruthy();
     expect(screen.getByText(/25-minute drive from central Santa Tecla/)).toBeTruthy();
@@ -179,6 +193,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     const alert = await screen.findByRole('alert');
@@ -192,5 +207,59 @@ describe('GuestPage', () => {
     expect(screen.getByRole('alert').textContent).toContain(
       "We couldn't answer right now. Please try again in a moment.",
     );
+  });
+
+  it('points to the wedding-info chips when offline and the phone has no model', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.spyOn(deviceProbe, 'probeDeviceModel').mockResolvedValue('unavailable');
+    const requestAnswer = vi.fn(async () => ({
+      text: 'Sin conexión. Este teléfono no tiene el asistente. Usa las preguntas rápidas de la ficha.',
+      route: 'device' as const,
+      fallbackReason: 'no_model' as const,
+      latencyMs: 0,
+      inputChars: 4,
+      outputChars: 80,
+      model: 'gemini-nano',
+    }));
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={requestAnswer} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
+    await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    expect(await screen.findByText(/Sin señal/)).toBeTruthy();
+    expect(screen.getByText(/preguntas rápidas de la ficha/)).toBeTruthy();
+    expect(screen.queryByText(/respondemos desde la nube/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('starts in English and keeps an explicit Spanish choice', async () => {
+    const user = userEvent.setup();
+    const requestAnswer = vi.fn();
+    const { unmount } = render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={requestAnswer} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Your question')).toBeTruthy();
+    await chooseSpanish(user);
+    expect(screen.getByLabelText('Tu pregunta')).toBeTruthy();
+    unmount();
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={requestAnswer} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Tu pregunta')).toBeTruthy();
   });
 });

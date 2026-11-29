@@ -1,3 +1,15 @@
+.admin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.admin-head .page-title {
+  margin: 0;
+}
+
 .dj-head {
   display: flex;
   flex-direction: column;

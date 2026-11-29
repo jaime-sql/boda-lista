@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearLastPromptLog, getLastPromptLog } from '../debug/sessionLog';
 
 const mocks = vi.hoisted(() => {
@@ -39,11 +39,22 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('../firebase/client', () => ({
   getFirebaseApp: vi.fn(() => ({ name: 'app' })),
+  getOnDeviceFirebaseApp: vi.fn(() => ({ name: 'device-app' })),
   getFirestoreDb: vi.fn(() => ({ name: 'db' })),
 }));
 
+import { createElement } from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { AgentPlatformBackend, getGenerativeModel, InferenceMode } from 'firebase/ai';
-import { ask, promptErrorCode, vertexLocation } from './hybrid';
+import { ToastProvider } from '../components/ToastProvider';
+import { getFirebaseApp, getFirestoreDb, getOnDeviceFirebaseApp } from '../firebase/client';
+import { GuestPage } from '../pages/GuestPage';
+import type { AskResult } from './types';
+import * as device from './device';
+import { CLOUD_TIMEOUT_MS, ask, clearProbeCache, promptErrorCode, vertexLocation } from './hybrid';
+import { isOfflineNow, latchOffline, resetOfflineLatch } from '../lib/online';
 
 const PROMPT = 'SECRET_PROMPT_TEXT';
 const ANSWER = 'SECRET_ANSWER_TEXT';
@@ -58,6 +69,25 @@ function setDevice(status: string | null) {
 
 function setOnline(online: boolean) {
   Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });
+}
+
+async function showAnswerBadge(result: AskResult, label: string) {
+  const user = userEvent.setup();
+  const requestAnswer = vi.fn(async () => result);
+  render(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ToastProvider, null, createElement(GuestPage, { requestAnswer })),
+    ),
+  );
+  await screen.findByRole('heading', { level: 1 });
+  await user.type(screen.getByLabelText('Your question'), 'hola');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  expect(requestAnswer).toHaveBeenCalled();
+  await screen.findByText('hola', { selector: '.bubble-q' });
+  const selector = label === 'Offline' ? '.badge-offline' : '.badge-device';
+  expect(document.querySelector(selector)?.textContent).toContain(label);
 }
 
 describe('vertex location', () => {
@@ -80,6 +110,10 @@ describe('vertex location', () => {
 });
 
 describe('ask', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
@@ -87,6 +121,8 @@ describe('ask', () => {
     clearLastPromptLog();
     setDevice('available');
     setOnline(true);
+    clearProbeCache();
+    resetOfflineLatch();
     mocks.initializeDeviceModel.mockImplementation(() => Promise.resolve());
     mocks.generateContent.mockResolvedValue({
       response: { text: () => ANSWER, inferenceSource: 'on_device' },
@@ -144,6 +180,7 @@ describe('ask', () => {
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain(PROMPT);
     expect(serialized).not.toContain(ANSWER);
+    await vi.waitFor(() => expect(getLastPromptLog()).not.toBeNull());
     expect(getLastPromptLog()).toMatchObject({
       id: 'doc-1',
       route: 'cloud',
@@ -159,26 +196,64 @@ describe('ask', () => {
     expect(payload.lang).toBe('en');
     expect(payload.feature).toBe('guest_question');
     expect(JSON.stringify(payload)).not.toContain('What time');
-    expect(getLastPromptLog()?.lang).toBe('en');
+    await vi.waitFor(() => expect(getLastPromptLog()?.lang).toBe('en'));
   });
 
-  it('answers on device offline when no threshold is set', async () => {
+  it('returns the offline message immediately and does not wait on logs or the probe', async () => {
     setOnline(false);
-    mocks.generateContent.mockResolvedValue({
-      response: { text: () => 'en el teléfono', inferenceSource: 'in_cloud' },
-    });
-    const result = await ask('hora', { feature: 'guest_question' });
+    setDevice(null);
+    await ask('warm', { feature: 'guest_question', lang: 'en' });
+    mocks.addDoc.mockImplementation(() => new Promise(() => undefined));
+    const probe = vi.spyOn(device, 'probeDeviceModel').mockImplementation(() => new Promise(() => undefined));
+    const started = Date.now();
+    const result = await ask('hola', { feature: 'guest_question', lang: 'en' });
+    expect(Date.now() - started).toBeLessThan(50);
+    expect(result.text).toContain('This phone has no assistant');
+    expect(result.text).toContain('quick questions');
+    expect(result.offline).toBe(true);
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+    expect(mocks.getGenerativeModel).not.toHaveBeenCalled();
+    expect(probe).not.toHaveBeenCalled();
+    expect(getFirebaseApp).not.toHaveBeenCalled();
+    probe.mockRestore();
+  });
+
+  it('answers offline on the phone when Nano is available', async () => {
+    setOnline(false);
+    setDevice('available');
+    const result = await ask('hola', { feature: 'guest_question', lang: 'en' });
     expect(getGenerativeModel).toHaveBeenCalledWith(expect.anything(), {
       mode: InferenceMode.ONLY_ON_DEVICE,
-      inCloudParams: { model: 'gemini-3.5-flash-lite' },
     });
+    expect(getFirebaseApp).not.toHaveBeenCalled();
+    expect(getFirestoreDb).not.toHaveBeenCalled();
+    expect(getOnDeviceFirebaseApp).toHaveBeenCalledOnce();
+    expect(mocks.addDoc).not.toHaveBeenCalled();
     expect(result.route).toBe('device');
-    expect(result.fallbackReason).toBe('offline_no_threshold');
+    expect(result.offline).toBeUndefined();
+    expect(result.text).toBe(ANSWER);
     expect(result.model).toBe('gemini-nano');
-    expect(mocks.addDoc.mock.calls[0][1]).toMatchObject({
-      route: 'device',
-      fallback_reason: 'offline_no_threshold',
-    });
+    await showAnswerBadge(result, 'On your phone');
+    expect(screen.queryByText('Offline', { selector: '.badge-offline' })).toBeNull();
+  });
+
+  it('returns the offline message and Offline badge immediately when Nano is unavailable', async () => {
+    setOnline(false);
+    setDevice(null);
+    const started = Date.now();
+    const result = await ask('dress code?', { feature: 'guest_question', lang: 'en' });
+    expect(Date.now() - started).toBeLessThan(50);
+    expect(result.offline).toBe(true);
+    expect(result.text).toContain('This phone has no assistant');
+    expect(mocks.getGenerativeModel).not.toHaveBeenCalled();
+    expect(getFirebaseApp).not.toHaveBeenCalled();
+    expect(getOnDeviceFirebaseApp).not.toHaveBeenCalled();
+    const again = Date.now();
+    const second = await ask('again', { feature: 'guest_question', lang: 'en' });
+    expect(Date.now() - again).toBeLessThan(20);
+    expect(second.offline).toBe(true);
+    await showAnswerBadge(result, 'Offline');
+    expect(screen.queryByText('On your phone')).toBeNull();
   });
 
   it('returns the answer when the log write fails and still logs a failed call', async () => {
@@ -205,6 +280,51 @@ describe('ask', () => {
     expect(payload.outcome).toBe('error');
     expect(payload).not.toHaveProperty('error_code');
     expect(JSON.stringify(payload)).not.toContain(PROMPT);
+  });
+
+  it('returns the offline message when the cloud call fails to fetch and latches offline', async () => {
+    setDevice(null);
+    mocks.generateContent.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const result = await ask('hola', { feature: 'guest_question', lang: 'en' });
+    expect(result.text).toContain('quick questions');
+    expect(result.offline).toBe(true);
+    expect(mocks.generateContent).toHaveBeenCalledOnce();
+    expect(isOfflineNow()).toBe(true);
+    mocks.generateContent.mockClear();
+    mocks.getAI.mockClear();
+    vi.mocked(getFirebaseApp).mockClear();
+    const second = await ask('dress code?', { feature: 'guest_question', lang: 'en' });
+    expect(second.text).toContain('quick questions');
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+    expect(mocks.getAI).not.toHaveBeenCalled();
+    expect(getFirebaseApp).not.toHaveBeenCalled();
+  });
+
+  it('does not latch on App Check 403 or permission-denied, and clears a latch', async () => {
+    mocks.generateContent.mockImplementationOnce(async () => {
+      latchOffline();
+      throw Object.assign(new Error('App Check rejected'), { status: 403, code: 'permission-denied' });
+    });
+    await expect(ask('hola', { feature: 'guest_question', lang: 'en' })).rejects.toThrow(/App Check/);
+    expect(isOfflineNow()).toBe(false);
+    expect(mocks.generateContent).toHaveBeenCalledOnce();
+  });
+
+  it('cuts off a hung cloud call at about 3 seconds when Nano is unavailable', async () => {
+    vi.useFakeTimers();
+    try {
+      setDevice(null);
+      mocks.generateContent.mockImplementation(() => new Promise(() => undefined));
+      const pending = ask(PROMPT, { feature: 'guest_question', lang: 'en' });
+      const captured = pending.then((result) => result);
+      await vi.advanceTimersByTimeAsync(CLOUD_TIMEOUT_MS);
+      const result = await captured;
+      expect(result.text).toContain('quick questions');
+      expect(mocks.generateContent).toHaveBeenCalledOnce();
+      expect(isOfflineNow()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reuses one session id', async () => {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { waitForServiceWorker } from './sw';
 
 const onlineFields = {
   attending: 'yes',
@@ -71,9 +72,14 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+async function chooseSpanish(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'ES', exact: true }).click();
+}
+
 test('online reply confirms, adds songs, and reaches success', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/rsvp?code=FAM1');
+  await chooseSpanish(page);
   await expect(page.getByRole('heading', { name: 'Tu invitación' })).toBeVisible();
   await expect(
     page.getByText(
@@ -104,6 +110,7 @@ test('online reply confirms, adds songs, and reaches success', async ({ page }) 
 test('online reply can skip songs to reach success', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/rsvp?code=FAM1');
+  await chooseSpanish(page);
   await page.getByLabel('Respuesta').fill('Si, vamos tres. Uno vegetariano.');
   await page.getByRole('button', { name: 'Leer respuesta' }).click();
   await page.getByRole('button', { name: 'Continuar' }).click();
@@ -116,10 +123,13 @@ test('online reply can skip songs to reach success', async ({ page }) => {
 test('offline reply uses the unsure label before success', async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/rsvp?code=FAM1');
+  await chooseSpanish(page);
+  await waitForServiceWorker(page);
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await page.getByLabel('Respuesta').fill('Tal vez vamos.');
   await page.getByRole('button', { name: 'Leer respuesta' }).click();
+  await expect(page.getByText('Sin conexión: se enviará al volver')).toBeVisible();
   await expect(page.getByText('Respuesta poco segura')).toBeVisible();
   await expect(page.getByText('Revisa estos campos antes de enviar.')).toBeVisible();
   await page.screenshot({ path: 'docs/screenshots/rsvp-offline-desktop.png', fullPage: true });
@@ -134,6 +144,7 @@ test('offline reply uses the unsure label before success', async ({ page, contex
 test('declined reply skips the songs step directly to success', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/rsvp?code=FAM1');
+  await chooseSpanish(page);
   await page.getByLabel('Respuesta').fill('No podemos ir.');
   await page.getByRole('button', { name: 'Leer respuesta' }).click();
   await page.getByRole('button', { name: 'No podremos ir' }).click();

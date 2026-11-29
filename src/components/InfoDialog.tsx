@@ -4,10 +4,11 @@ import type { ReactNode } from 'react';
 type InfoDialogProps = {
   trigger: string;
   title: string;
+  closeLabel?: string;
   children: ReactNode;
 };
 
-export function InfoDialog({ trigger, title, children }: InfoDialogProps) {
+export function InfoDialog({ trigger, title, closeLabel = 'Cerrar', children }: InfoDialogProps) {
   return (
     <Dialog.Root>
       <Dialog.Trigger className="btn btn-secondary">{trigger}</Dialog.Trigger>
@@ -18,7 +19,7 @@ export function InfoDialog({ trigger, title, children }: InfoDialogProps) {
           <Dialog.Description asChild>
             <div className="stack">{children}</div>
           </Dialog.Description>
-          <Dialog.Close className="btn btn-primary">Cerrar</Dialog.Close>
+          <Dialog.Close className="btn btn-primary">{closeLabel}</Dialog.Close>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

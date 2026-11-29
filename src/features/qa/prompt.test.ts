@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sample from '../../data/wedding_info.sample.json';
+import wedding from '../../../data/wedding_info.json';
 import type { WeddingInfo } from '../../data/types';
 import { UNKNOWN_ANSWER, UNKNOWN_ANSWER_EN, buildQaSystemPrompt, buildQaUserTurn, parseGuestModelAnswer } from './prompt';
 
@@ -46,6 +47,28 @@ describe('guest prompt', () => {
     expect(spanish).toContain('lang: es');
     expect(spanish).toContain('Idioma de respuesta: español');
     expect(spanish).toContain('¿A qué hora es Patio de ceibas?');
+  });
+
+  it('puts only the active language into bilingual labels', () => {
+    const sheet = wedding as WeddingInfo;
+    const spanish = buildQaUserTurn({ question: '¿A qué hora es la ceremonia?', lang: 'es', sheet });
+    const english = buildQaUserTurn({ question: 'What time is the ceremony?', lang: 'en', sheet });
+    const spanishSystem = buildQaSystemPrompt(sheet, 'es');
+    const englishSystem = buildQaSystemPrompt(sheet, 'en');
+
+    for (const prompt of [spanish, spanishSystem]) {
+      expect(prompt).toContain('Ceremonia');
+      expect(prompt).toContain('Llegada de invitados');
+      expect(prompt).not.toContain('/ Ceremony');
+      expect(prompt).not.toContain('Guest arrival');
+      expect(prompt).toContain('traje / guayabera');
+    }
+    for (const prompt of [english, englishSystem]) {
+      expect(prompt).toContain('Ceremony');
+      expect(prompt).toContain('Guest arrival');
+      expect(prompt).not.toContain('Ceremonia / Ceremony');
+      expect(prompt).not.toContain('Llegada de invitados');
+    }
   });
 
   it('reads the answer object and leaves plain text alone', () => {

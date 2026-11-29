@@ -11,6 +11,25 @@ export const GUEST_FAILURE = {
   },
 } as const;
 
+export const OFFLINE_NO_MODEL = {
+  es: {
+    title: 'Sin conexión',
+    body: 'Este teléfono no tiene el asistente. Usa las preguntas rápidas de la ficha.',
+  },
+  en: {
+    title: 'Offline',
+    body: 'This phone has no assistant. Use the quick questions on the wedding info.',
+  },
+} as const;
+
+export function guestFailureCopy(
+  lang: 'es' | 'en',
+  input: { online: boolean; deviceReady: boolean },
+): { title: string; body: string } {
+  if (!input.online && !input.deviceReady) return OFFLINE_NO_MODEL[lang];
+  return GUEST_FAILURE[lang];
+}
+
 function technicalReason(caught: unknown): string {
   if (caught instanceof Error && caught.message.trim()) return caught.message.trim();
   return 'unknown error';

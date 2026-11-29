@@ -5,14 +5,23 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SavedRsvp } from '../features/rsvp/save';
 import type { SavedSong } from '../features/song/save';
 import * as firebaseConfig from '../firebase/config';
+import { UI_LANG_KEY } from '../lib/uiLang';
 import { RsvpPage, UNSURE_LABEL } from './RsvpPage';
 
-const { extractRsvp, saveRsvp, extractSong, saveSong } = vi.hoisted(() => ({
-  extractRsvp: vi.fn(),
-  saveRsvp: vi.fn<(record: SavedRsvp) => Promise<void>>(async () => undefined),
-  extractSong: vi.fn(),
-  saveSong: vi.fn<(record: SavedSong) => Promise<void>>(async () => undefined),
-}));
+const { extractRsvp, saveRsvp, extractSong, extractSongs, saveSong } = vi.hoisted(() => {
+  const extractSong = vi.fn();
+  return {
+    extractRsvp: vi.fn(),
+    saveRsvp: vi.fn<(record: SavedRsvp) => Promise<void>>(async () => undefined),
+    extractSong,
+    extractSongs: vi.fn(async (items: { text: string }[]) => {
+      const attempts = [];
+      for (const item of items) attempts.push(await extractSong(item.text));
+      return attempts;
+    }),
+    saveSong: vi.fn<(record: SavedSong) => Promise<void>>(async () => undefined),
+  };
+});
 
 vi.mock('../features/rsvp/extract', () => ({
   extractRsvp,
@@ -25,6 +34,7 @@ vi.mock('../features/rsvp/save', async () => {
 
 vi.mock('../features/song/extract', () => ({
   extractSong,
+  extractSongs,
 }));
 
 vi.mock('../features/song/save', async () => {
@@ -47,9 +57,16 @@ afterEach(() => {
   extractRsvp.mockReset();
   saveRsvp.mockClear();
   extractSong.mockReset();
+  extractSongs.mockClear();
   saveSong.mockClear();
+  localStorage.removeItem(UI_LANG_KEY);
   vi.restoreAllMocks();
 });
+
+async function renderSpanish(user: ReturnType<typeof userEvent.setup>) {
+  renderRsvp();
+  await user.click(await screen.findByRole('button', { name: /^ES$/ }));
+}
 
 function renderRsvp() {
   render(
@@ -115,7 +132,7 @@ describe('RsvpPage', () => {
         retried: false,
       });
 
-    renderRsvp();
+    await renderSpanish(user);
     expect(await screen.findByRole('heading', { name: 'Tu invitación' })).toBeTruthy();
     expect(
       screen.getByText(
@@ -128,10 +145,18 @@ describe('RsvpPage', () => {
       screen.getByText("Write your reply like you'd text the couple: who's coming and any dietary needs."),
     ).toBeTruthy();
     expect(screen.getByLabelText('Invite code')).toHaveProperty('placeholder', 'e.g. GARCIA-24');
+    expect(screen.getByLabelText('Reply')).toHaveProperty(
+      'placeholder',
+      'e.g. Yes, three of us are coming. One is vegetarian.',
+    );
     await user.click(screen.getByRole('button', { name: /^ES$/ }));
     await user.type(screen.getByLabelText('Respuesta'), 'Si, vamos tres');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
     expect(await screen.findByRole('button', { name: 'Sí, ahí estaremos' })).toHaveProperty('ariaPressed', 'true');
+    expect(screen.getByText('En la nube')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByText('In the cloud')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'ES' }));
     await user.click(screen.getByRole('button', { name: 'Continuar' }));
 
     expect(await screen.findByRole('heading', { name: 'Canciones para el DJ' })).toBeTruthy();
@@ -169,6 +194,43 @@ describe('RsvpPage', () => {
     expect(screen.getByText('En la nube')).toBeTruthy();
   });
 
+  it('prefills up to three songs from the same RSVP read', async () => {
+    const user = userEvent.setup();
+    extractRsvp.mockResolvedValue({
+      extraction: extracted,
+      songs: ['QA Song 1 - Artist A', 'QA Song 2 - Artist B'],
+      result: {
+        text: '{}',
+        route: 'device',
+        fallbackReason: null,
+        latencyMs: 8,
+        inputChars: 20,
+        outputChars: 40,
+        model: 'gemini-nano',
+      },
+      retried: false,
+    });
+    await renderSpanish(user);
+    await screen.findByRole('heading', { name: 'Tu invitación' });
+    await user.type(screen.getByLabelText('Respuesta'), 'Sí vamos. Canciones: QA Song 1 - Artist A, QA Song 2 - Artist B');
+    await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
+    expect(await screen.findByText('En tu teléfono')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(await screen.findByLabelText('Canción 1')).toHaveProperty('value', 'QA Song 1 - Artist A');
+    expect(screen.getByLabelText('Canción 2')).toHaveProperty('value', 'QA Song 2 - Artist B');
+    expect(screen.getByLabelText('Canción 3')).toHaveProperty('value', '');
+  });
+
+  it('tells an offline guest the reply will send when the network returns', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await renderSpanish(user);
+    expect(await screen.findByText('Sin conexión: se enviará al volver')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByText('Offline: will send when back online')).toBeTruthy();
+    expect(screen.queryByText('Sin conexión: se enviará al volver')).toBeNull();
+  });
+
   it('shows an empty form with a revisa note when extraction fails', async () => {
     const user = userEvent.setup();
     extractRsvp.mockResolvedValue({
@@ -184,7 +246,7 @@ describe('RsvpPage', () => {
       },
       retried: true,
     });
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'hmm');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -207,7 +269,7 @@ describe('RsvpPage', () => {
       },
       retried: false,
     });
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'tal vez');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -238,7 +300,7 @@ describe('RsvpPage', () => {
       },
       retried: false,
     });
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'No podremos ir');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -252,7 +314,7 @@ describe('RsvpPage', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(firebaseConfig, 'missingEnv').mockReturnValue(['VITE_APPCHECK_SITE_KEY']);
     extractRsvp.mockRejectedValue(new Error('firebase-config-missing'));
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'Si, vamos tres');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -287,7 +349,7 @@ describe('RsvpPage', () => {
       retried: false,
     });
     saveRsvp.mockRejectedValue(new Error('firebase-config-missing'));
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'Si, vamos tres');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));

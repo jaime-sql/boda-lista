@@ -4,6 +4,7 @@ import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import type { PromptLog } from '../ai/types';
 import { Icon } from '../components/Icon';
 import { InfoDialog } from '../components/InfoDialog';
+import { LangToggle } from '../components/LangToggle';
 import { RouteBadge } from '../components/RouteBadge';
 import { EmptyState, ErrorState, LoadingSkeleton, OfflineState } from '../components/ScreenState';
 import { useToast } from '../components/ToastProvider';
@@ -17,22 +18,156 @@ import {
   energyBucket,
 } from '../features/song/playlist';
 import { fetchSongs, type SavedSong } from '../features/song/save';
+import { useUiLang } from '../lib/uiLang';
 import { useOnline } from '../lib/useOnline';
 import '../styles/admin.css';
 
-const DEVICE_LABEL: Record<DeviceAvailability, string> = {
-  available: 'Disponible',
-  downloadable: 'Se puede descargar',
-  downloading: 'Descargando',
-  unavailable: 'No disponible',
-  unsupported: 'Este navegador no incluye el modelo',
-};
-
 const EQ_HEIGHTS = ['dj-eq-1', 'dj-eq-2', 'dj-eq-3', 'dj-eq-4', 'dj-eq-5'] as const;
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
+const COPY = {
+  es: {
+    title: 'Diagnóstico',
+    lede: 'La página de invitados no pide cuenta. Aquí se revisa el modelo y los registros.',
+    savedTrigger: 'Qué se guarda',
+    savedTitle: 'Qué se guarda',
+    savedBody:
+      'Hora, función, ruta, motivo, latencia, tamaños, modelo, confianza y un id de sesión. Nunca el texto de la pregunta ni de la respuesta, ni nombres de invitados.',
+    close: 'Cerrar',
+    offlineLead: 'Sin conexión.',
+    offlineDetail: 'Sin red no se pueden leer los registros. El estado del modelo en el teléfono sí se puede ver.',
+    deviceTitle: 'Modelo en el dispositivo',
+    deviceLoading: 'Revisando el modelo en el dispositivo…',
+    deviceErrorTitle: 'No se pudo revisar el modelo',
+    deviceErrorDetail: 'Este navegador no respondió al consultar Gemini Nano.',
+    retry: 'Reintentar',
+    device: {
+      available: 'Disponible',
+      downloadable: 'Se puede descargar',
+      downloading: 'Descargando',
+      unavailable: 'No disponible',
+      unsupported: 'Este navegador no incluye el modelo',
+    },
+    authTitle: 'Cuenta de organización',
+    authLoading: 'Revisando la sesión…',
+    configTitle: 'Falta configuración',
+    configDetail: 'Revisa las variables de Firebase y App Check antes de entrar.',
+    authErrorTitle: 'No se pudo entrar',
+    authErrorDetail: 'Google no completó el acceso. La página de invitados sigue disponible sin cuenta.',
+    reservedTitle: 'Los registros están reservados',
+    reservedDetail: 'Entra con Google para ver los últimos 20. Quien invita no necesita cuenta.',
+    signIn: 'Entrar con Google',
+    signOut: 'Salir',
+    refresh: 'Actualizar',
+    signedInTitle: 'Sesión iniciada',
+    signedInBody: 'Ya puedes ver los registros.',
+    signInFailTitle: 'No se pudo entrar',
+    signInFailBody: 'Inténtalo de nuevo.',
+    djTitle: 'Lista para el DJ',
+    songsLoading: 'Cargando canciones…',
+    songsErrorTitle: 'No se pudieron leer las canciones',
+    songsErrorDetail: 'Entra con la cuenta de la boda e inténtalo de nuevo.',
+    songsEmptyTitle: 'Todavía no hay canciones',
+    songsEmptyDetail: 'Aparecen cuando alguien pide canciones en su confirmación.',
+    unique: (n: number) => (n === 1 ? '1 canción única' : `${n} canciones únicas`),
+    requests: (n: number) => (n === 1 ? '1 pedido' : `${n} pedidos`),
+    of: 'de',
+    toReview: (n: number) => `${n} por revisar`,
+    slowEnd: 'Lentas',
+    danceEnd: 'Para bailar',
+    groups: {
+      slow: 'Lentas · para la cena',
+      medium: 'Para calentar',
+      dance: 'Para bailar',
+      none: 'Sin ritmo definido',
+    },
+    artistUnknown: 'Artista sin confirmar',
+    energy: (level: number) => `Energía ${level} de 5`,
+    reviewHeading: 'Por revisar',
+    noTitle: 'Sin título claro',
+    review: 'Revisar',
+    download: 'Descargar CSV',
+    print: 'Imprimir',
+    downloadedTitle: 'Lista descargada',
+    downloadedBody: 'Archivo CSV listo para el DJ.',
+    logsTitle: 'Últimos registros',
+    logsLoading: 'Cargando registros…',
+    logsErrorTitle: 'No se pudieron leer los registros',
+    logsErrorDetail: 'Entra con la cuenta de la boda e inténtalo de nuevo.',
+    logsEmptyTitle: 'Todavía no hay registros',
+    logsEmptyDetail: 'Aparecen cuando alguien hace una pregunta.',
+  },
+  en: {
+    title: 'Diagnostics',
+    lede: 'The guest page does not ask for an account. This page reviews the model and the logs.',
+    savedTrigger: 'What is saved',
+    savedTitle: 'What is saved',
+    savedBody:
+      'Time, feature, route, reason, latency, sizes, model, confidence, and a session id. Never the question text, the answer text, or guest names.',
+    close: 'Close',
+    offlineLead: 'Offline.',
+    offlineDetail: 'Without a network the logs cannot be read. The on-phone model status can still be seen.',
+    deviceTitle: 'On-device model',
+    deviceLoading: 'Checking the on-device model…',
+    deviceErrorTitle: 'Could not check the model',
+    deviceErrorDetail: 'This browser did not answer the Gemini Nano check.',
+    retry: 'Try again',
+    device: {
+      available: 'Available',
+      downloadable: 'Can be downloaded',
+      downloading: 'Downloading',
+      unavailable: 'Unavailable',
+      unsupported: 'This browser does not include the model',
+    },
+    authTitle: 'Organizer account',
+    authLoading: 'Checking the session…',
+    configTitle: 'Configuration missing',
+    configDetail: 'Check the Firebase and App Check settings before signing in.',
+    authErrorTitle: 'Could not sign in',
+    authErrorDetail: 'Google did not finish signing in. The guest page still works without an account.',
+    reservedTitle: 'The logs are reserved',
+    reservedDetail: 'Sign in with Google to see the latest 20. Guests do not need an account.',
+    signIn: 'Sign in with Google',
+    signOut: 'Sign out',
+    refresh: 'Refresh',
+    signedInTitle: 'Signed in',
+    signedInBody: 'You can see the logs now.',
+    signInFailTitle: 'Could not sign in',
+    signInFailBody: 'Try again.',
+    djTitle: 'DJ playlist',
+    songsLoading: 'Loading songs…',
+    songsErrorTitle: 'Could not read the songs',
+    songsErrorDetail: 'Sign in with the wedding account and try again.',
+    songsEmptyTitle: 'No songs yet',
+    songsEmptyDetail: 'They show up when someone requests songs in their RSVP.',
+    unique: (n: number) => (n === 1 ? '1 unique song' : `${n} unique songs`),
+    requests: (n: number) => (n === 1 ? '1 request' : `${n} requests`),
+    of: 'from',
+    toReview: (n: number) => `${n} to review`,
+    slowEnd: 'Slow',
+    danceEnd: 'For dancing',
+    groups: {
+      slow: 'Slow · for dinner',
+      medium: 'Warm-up',
+      dance: 'For dancing',
+      none: 'No set tempo',
+    },
+    artistUnknown: 'Artist not confirmed',
+    energy: (level: number) => `Energy ${level} of 5`,
+    reviewHeading: 'To review',
+    noTitle: 'No clear title',
+    review: 'Review',
+    download: 'Download CSV',
+    print: 'Print',
+    downloadedTitle: 'Playlist downloaded',
+    downloadedBody: 'CSV file ready for the DJ.',
+    logsTitle: 'Latest logs',
+    logsLoading: 'Loading logs…',
+    logsErrorTitle: 'Could not read the logs',
+    logsErrorDetail: 'Sign in with the wedding account and try again.',
+    logsEmptyTitle: 'No logs yet',
+    logsEmptyDetail: 'They show up when someone asks a question.',
+  },
+} as const;
 
 export function AdminPage() {
   const online = useOnline();
@@ -46,6 +181,8 @@ export function AdminPage() {
   const [songs, setSongs] = useState<SavedSong[]>([]);
   const [songsStatus, setSongsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [reload, setReload] = useState(0);
+  const [lang, setLang] = useUiLang();
+  const copy = COPY[lang];
   const problem = getFirebaseProblem();
 
   useEffect(() => {
@@ -124,10 +261,10 @@ export function AdminPage() {
         return;
       }
       await signInWithPopup(services.auth, new GoogleAuthProvider());
-      publish({ title: 'Sesión iniciada', description: 'Ya puedes ver los registros.' });
+      publish({ title: copy.signedInTitle, description: copy.signedInBody });
     } catch {
       setAuthError(true);
-      publish({ title: 'No se pudo entrar', description: 'Inténtalo de nuevo.' });
+      publish({ title: copy.signInFailTitle, description: copy.signInFailBody });
     }
   }
 
@@ -139,7 +276,7 @@ export function AdminPage() {
 
   function handleDownloadCsv() {
     downloadPlaylistCsv(playlist);
-    publish({ title: 'Lista descargada', description: 'Archivo CSV listo para el DJ.' });
+    publish({ title: copy.downloadedTitle, description: copy.downloadedBody });
   }
 
   let trackCounter = 0;
@@ -147,76 +284,76 @@ export function AdminPage() {
   return (
     <div className="page-narrow">
       <div className="weave no-print" />
-      <h1 className="page-title no-print">Diagnóstico</h1>
-      <p className="muted no-print">La página de invitados no pide cuenta. Aquí se revisa el modelo y los registros.</p>
+      <div className="admin-head no-print">
+        <h1 className="page-title">{copy.title}</h1>
+        <LangToggle lang={lang} onChange={setLang} />
+      </div>
+      <p className="muted no-print">{copy.lede}</p>
       <div className="no-print">
-        <InfoDialog trigger="Qué se guarda" title="Qué se guarda">
-          <p>
-            Hora, función, ruta, motivo, latencia, tamaños, modelo, confianza y un id de sesión. Nunca el texto de
-            la pregunta ni de la respuesta, ni nombres de invitados.
-          </p>
+        <InfoDialog trigger={copy.savedTrigger} title={copy.savedTitle} closeLabel={copy.close}>
+          <p>{copy.savedBody}</p>
         </InfoDialog>
       </div>
       {!online ? (
         <div className="no-print">
-          <OfflineState detail="Sin red no se pueden leer los registros. El estado del modelo en el teléfono sí se puede ver." />
+          <OfflineState lead={copy.offlineLead} detail={copy.offlineDetail} />
         </div>
       ) : null}
       <section className="stack gap-3 no-print" aria-labelledby="device-title">
         <h2 id="device-title" className="section-title">
-          Modelo en el dispositivo
+          {copy.deviceTitle}
         </h2>
-        {device === 'loading' ? <LoadingSkeleton label="Revisando el modelo en el dispositivo…" /> : null}
+        {device === 'loading' ? <LoadingSkeleton label={copy.deviceLoading} /> : null}
         {device === 'error' ? (
           <ErrorState
-            title="No se pudo revisar el modelo"
-            detail="Este navegador no respondió al consultar Gemini Nano."
+            title={copy.deviceErrorTitle}
+            detail={copy.deviceErrorDetail}
+            retryLabel={copy.retry}
             onRetry={() => setReload((value) => value + 1)}
           />
         ) : null}
         {device !== 'loading' && device !== 'error' ? (
           <p>
-            {DEVICE_LABEL[device]} ({device})
+            {copy.device[device]}
           </p>
         ) : null}
       </section>
       <section className="stack gap-3 no-print" aria-labelledby="auth-title">
         <h2 id="auth-title" className="section-title">
-          Cuenta de organización
+          {copy.authTitle}
         </h2>
-        {!authReady ? <LoadingSkeleton label="Revisando la sesión…" /> : null}
+        {!authReady ? <LoadingSkeleton label={copy.authLoading} /> : null}
         {authReady && problem ? (
           <ErrorState
-            title="Falta configuración"
-            detail="Revisa las variables de Firebase y App Check antes de entrar."
+            title={copy.configTitle}
+            detail={copy.configDetail}
+            retryLabel={copy.retry}
             onRetry={() => window.location.reload()}
           />
         ) : null}
         {authError ? (
           <ErrorState
-            title="No se pudo entrar"
-            detail="Google no completó el acceso. La página de invitados sigue disponible sin cuenta."
+            title={copy.authErrorTitle}
+            detail={copy.authErrorDetail}
+            retryLabel={copy.retry}
             onRetry={() => void signIn()}
           />
         ) : null}
         {authReady && !problem && !user ? (
-          <EmptyState
-            title="Los registros están reservados"
-            detail="Entra con Google para ver los últimos 20. Quien invita no necesita cuenta."
-          />
+          <EmptyState title={copy.reservedTitle} detail={copy.reservedDetail} />
         ) : null}
         {authReady && !user ? (
           <button type="button" className="btn btn-primary" onClick={() => void signIn()}>
-            Entrar con Google
+            {copy.signIn}
           </button>
         ) : null}
         {user ? (
           <div className="row gap-2">
             <button type="button" className="btn btn-secondary" onClick={() => void signOutUser()}>
-              Salir
+              {copy.signOut}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => setReload((value) => value + 1)}>
-              Actualizar
+              {copy.refresh}
             </button>
           </div>
         ) : null}
@@ -227,6 +364,7 @@ export function AdminPage() {
           signedIn={Boolean(user)}
           online={online}
           reload={reload}
+          lang={lang}
           onRetry={() => setReload((value) => value + 1)}
         />
       ) : null}
@@ -236,44 +374,41 @@ export function AdminPage() {
           <div className="dj-title-row">
             <Icon name="music" size={22} />
             <h2 id="songs-title" className="section-title">
-              Lista para el DJ
+              {copy.djTitle}
             </h2>
           </div>
-          {online && songsStatus === 'loading' ? <LoadingSkeleton label="Cargando canciones…" /> : null}
+          {online && songsStatus === 'loading' ? <LoadingSkeleton label={copy.songsLoading} /> : null}
           {online && songsStatus === 'error' ? (
             <ErrorState
-              title="No se pudieron leer las canciones"
-              detail="Entra con la cuenta de la boda e inténtalo de nuevo."
+              title={copy.songsErrorTitle}
+              detail={copy.songsErrorDetail}
+              retryLabel={copy.retry}
               onRetry={() => setReload((value) => value + 1)}
             />
           ) : null}
           {songsStatus === 'ready' && songs.length === 0 ? (
-            <EmptyState
-              title="Todavía no hay canciones"
-              detail="Aparecen cuando alguien pide canciones en su confirmación."
-            />
+            <EmptyState title={copy.songsEmptyTitle} detail={copy.songsEmptyDetail} />
           ) : null}
           {songsStatus === 'ready' && songs.length > 0 ? (
             <div className="card">
               <div className="dj-head">
                 <p className="muted sm">
-                  {plural(playlist.uniqueCount, 'canción única', 'canciones únicas')} de{' '}
-                  {plural(playlist.totalRequests, 'pedido', 'pedidos')}
-                  {playlist.ambiguous.length > 0 ? ` · ${playlist.ambiguous.length} por revisar` : ''}
+                  {copy.unique(playlist.uniqueCount)} {copy.of} {copy.requests(playlist.totalRequests)}
+                  {playlist.ambiguous.length > 0 ? ` · ${copy.toReview(playlist.ambiguous.length)}` : ''}
                 </p>
               </div>
               {playlist.tracks.length > 0 ? (
                 <div className="dj-arrow">
-                  <span>Lentas</span>
+                  <span>{copy.slowEnd}</span>
                   <span aria-hidden="true">→</span>
-                  <span>Para bailar</span>
+                  <span>{copy.danceEnd}</span>
                 </div>
               ) : null}
               {playlist.groups.map((group) => {
                 const level = ENERGY_LEVEL[group.bucket];
                 return (
                   <div key={group.bucket}>
-                    <h3 className="dj-group-title">{group.label}</h3>
+                    <h3 className="dj-group-title">{copy.groups[group.bucket]}</h3>
                     <ol className="dj-playlist">
                       {group.tracks.map((track) => {
                         trackCounter += 1;
@@ -284,9 +419,9 @@ export function AdminPage() {
                             <span className="dj-tn">{num}</span>
                             <span className="dj-tt">
                               <b>{track.title}</b>
-                              <span className="muted sm">{track.artist ?? 'Artista sin confirmar'}</span>
+                              <span className="muted sm">{track.artist ?? copy.artistUnknown}</span>
                             </span>
-                            <span className="dj-eq" role="img" aria-label={`Energía ${level} de 5`}>
+                            <span className="dj-eq" role="img" aria-label={copy.energy(level)}>
                               {EQ_HEIGHTS.map((heightClass, index) => (
                                 <b
                                   key={heightClass}
@@ -304,7 +439,7 @@ export function AdminPage() {
               })}
               {playlist.ambiguous.length > 0 ? (
                 <div>
-                  <h3 className="dj-group-title amb">Por revisar</h3>
+                  <h3 className="dj-group-title amb">{copy.reviewHeading}</h3>
                   <ul className="dj-playlist">
                     {playlist.ambiguous.map((song, index) => (
                       <li key={`${song.household_id}-${song.slot}-${song.ts}-${index}`} className="dj-trk amb">
@@ -313,10 +448,10 @@ export function AdminPage() {
                           <b>“{song.raw_text}”</b>
                           <span className="sm">
                             {song.artist ? `${song.artist} · ` : ''}
-                            Sin título claro · {song.household_id}
+                            {copy.noTitle} · {song.household_id}
                           </span>
                         </span>
-                        <span className="badge badge-review">Revisar</span>
+                        <span className="badge badge-review">{copy.review}</span>
                       </li>
                     ))}
                   </ul>
@@ -325,11 +460,11 @@ export function AdminPage() {
               <div className="dj-actions no-print">
                 <button type="button" className="btn btn-primary" onClick={handleDownloadCsv}>
                   <Icon name="download" size={20} />
-                  Descargar CSV
+                  {copy.download}
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
                   <Icon name="printer" size={20} />
-                  Imprimir
+                  {copy.print}
                 </button>
               </div>
             </div>
@@ -340,27 +475,25 @@ export function AdminPage() {
       {user ? (
         <section className="stack gap-3 no-print" aria-labelledby="logs-title">
           <h2 id="logs-title" className="section-title">
-            Últimos registros
+            {copy.logsTitle}
           </h2>
-          {online && logsStatus === 'loading' ? <LoadingSkeleton label="Cargando registros…" /> : null}
+          {online && logsStatus === 'loading' ? <LoadingSkeleton label={copy.logsLoading} /> : null}
           {online && logsStatus === 'error' ? (
             <ErrorState
-              title="No se pudieron leer los registros"
-              detail="Entra con la cuenta de la boda e inténtalo de nuevo."
+              title={copy.logsErrorTitle}
+              detail={copy.logsErrorDetail}
+              retryLabel={copy.retry}
               onRetry={() => setReload((value) => value + 1)}
             />
           ) : null}
           {logsStatus === 'ready' && logs.length === 0 ? (
-            <EmptyState
-              title="Todavía no hay registros"
-              detail="Aparecen cuando alguien hace una pregunta."
-            />
+            <EmptyState title={copy.logsEmptyTitle} detail={copy.logsEmptyDetail} />
           ) : null}
           {logsStatus === 'ready' && logs.length > 0 ? (
             <ol className="stack gap-3">
               {logs.map((log, index) => (
                 <li key={`${log.ts}-${log.session_id}-${index}`} className="card pad stack gap-2">
-                  <RouteBadge route={log.route} />
+                  <RouteBadge route={log.route} lang={lang} />
                   <dl className="kv">
                     <dt>ts</dt>
                     <dd>{log.ts}</dd>

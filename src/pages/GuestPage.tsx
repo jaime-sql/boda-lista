@@ -1,18 +1,20 @@
 import * as Form from '@radix-ui/react-form';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { useUiLang } from '../lib/uiLang';
 import type { FormEvent } from 'react';
 import { ask } from '../ai/hybrid';
 import { logSheetDecision } from '../ai/sheetLog';
 import type { AskContext, AskResult, Route } from '../ai/types';
 import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import { Icon, Izote } from '../components/Icon';
-import { RouteBadge } from '../components/RouteBadge';
+import { LangToggle } from '../components/LangToggle';
+import { OfflineBadge, RouteBadge } from '../components/RouteBadge';
 import { useToast } from '../components/ToastProvider';
 import { resolveWeddingInfo } from '../data/loadWeddingInfo';
 import type { WeddingInfo } from '../data/types';
 import { markLastPromptDetails } from '../debug/sessionLog';
-import { GUEST_FAILURE, logGuestFailure } from '../lib/guestFailure';
+import { GUEST_FAILURE, OFFLINE_NO_MODEL, logGuestFailure } from '../lib/guestFailure';
 import { CHIP_TOPICS, formatChipAnswer, type ChipTopic } from '../features/qa/chips';
 import { detectQuestionLanguage } from '../features/qa/language';
 import {
@@ -32,7 +34,6 @@ import {
   personName,
   venueLine,
   whatsAppUrl,
-  type UiLang,
 } from '../features/qa/sheetView';
 import { useOnline } from '../lib/useOnline';
 
@@ -141,6 +142,7 @@ type ChatTurn = {
   route: Route;
   unknown: boolean;
   unsure: boolean;
+  offline?: boolean;
 };
 
 type GuestPageProps = {
@@ -162,7 +164,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
   const online = useOnline();
   const navigate = useNavigate();
   const publish = useToast();
-  const [lang, setLang] = useState<UiLang>('es');
+  const [lang, setLang] = useUiLang();
   const copy = COPY[lang];
   const [sheet, setSheet] = useState<WeddingInfo | null>(null);
   const [sheetStatus, setSheetStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -172,10 +174,6 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
   const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
   const [failed, setFailed] = useState(false);
   const [device, setDevice] = useState<DeviceAvailability | null>(null);
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
 
   useEffect(() => {
     let alive = true;
@@ -218,7 +216,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
       const questionLang = detectQuestionLanguage(trimmed, lang);
       const result = await requestAnswer(buildQaUserTurn({ question: trimmed, lang: questionLang, sheet }), {
         feature: 'guest_question',
-        system: buildQaSystemPrompt(sheet),
+        system: buildQaSystemPrompt(sheet, questionLang),
         lang: questionLang,
       });
       const parsed = parseGuestModelAnswer(result.text);
@@ -235,6 +233,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
           route: result.route,
           unknown: answer.length === 0 || isUnknownAnswer(answer),
           unsure: result.fallbackReason === 'offline_no_threshold',
+          offline: result.offline === true,
         },
       ]);
       setQuestion('');
@@ -242,7 +241,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
     } catch (caught) {
       logGuestFailure(caught);
       setFailed(true);
-      const failure = GUEST_FAILURE[lang];
+      const failure = !online && device !== 'available' ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang];
       publish({ title: failure.title, description: failure.body });
     } finally {
       setPendingQuestion(null);
@@ -283,14 +282,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
       <div className="weave" />
       <header className="appbar">
         <div className="mono">{sheet ? partnerInitials(sheet) : '··'}</div>
-        <div className="seg" role="group" aria-label={lang === 'es' ? 'Idioma' : 'Language'}>
-          <button type="button" aria-pressed={lang === 'es'} onClick={() => setLang('es')}>
-            ES
-          </button>
-          <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>
-            EN
-          </button>
-        </div>
+        <LangToggle lang={lang} onChange={setLang} />
       </header>
       {sheetStatus === 'error' ? (
         <div className="g-main">
@@ -314,7 +306,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
             {ceremony ? <br /> : null}
             {venueLine(sheet)}
           </p>
-          <div className="row gap-2 g-hero-actions">
+          <div className="row wrap gap-2 g-hero-actions">
             <a className="btn btn-secondary" href={calendarUrl(sheet, lang)} target="_blank" rel="noreferrer">
               <Icon name="cal" />
               {copy.calendar}
@@ -334,8 +326,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
               <b>{copy.offlineLead}</b> {copy.offlineRest}
             </div>
           </div>
-        ) : null}
-        {showCloudBanner ? (
+        ) : showCloudBanner ? (
           <div className="banner banner-info" role="status">
             <Icon name="info" size={18} />
             <div>{copy.cloudBanner}</div>
@@ -375,7 +366,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
                     </button>
                   </div>
                   <div className="foot">
-                    <RouteBadge route={turn.route} lang={lang} />
+                    {turn.offline ? <OfflineBadge lang={lang} /> : <RouteBadge route={turn.route} lang={lang} />}
                     <span className="sm muted">{copy.noSource}</span>
                   </div>
                 </div>
@@ -384,7 +375,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
                   {turn.route !== 'sheet' && turn.unsure ? <p className="unsure-label">{UNSURE_LABEL}</p> : null}
                   <p>{turn.answer}</p>
                   <div className="foot">
-                    <RouteBadge route={turn.route} lang={lang} />
+                    {turn.offline ? <OfflineBadge lang={lang} /> : <RouteBadge route={turn.route} lang={lang} />}
                     <span className="sm muted">
                       {source ? `${copy.source}: ${source}` : copy.noSource}
                     </span>
@@ -409,10 +400,11 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
             </div>
           </div>
         ) : null}
-        {failed ? (
+        {failed && online ? (
           <div className="banner banner-danger" role="alert">
             <div>
-              <b>{GUEST_FAILURE[lang].title}.</b> {GUEST_FAILURE[lang].body}
+              <b>{(!online && device !== 'available' ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang]).title}.</b>{' '}
+              {(!online && device !== 'available' ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang]).body}
             </div>
           </div>
         ) : null}
