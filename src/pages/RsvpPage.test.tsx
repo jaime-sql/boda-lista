@@ -238,6 +238,36 @@ describe('RsvpPage', () => {
     expect(screen.queryByText('Sin conexión: se enviará al volver')).toBeNull();
   });
 
+  it('shows the unread-reply note in the active language', async () => {
+    const user = userEvent.setup();
+    extractRsvp.mockResolvedValue({
+      extraction: null,
+      result: {
+        text: 'no',
+        route: 'device',
+        fallbackReason: 'offline_no_threshold',
+        latencyMs: 8,
+        inputChars: 4,
+        outputChars: 2,
+        model: 'gemini-nano',
+      },
+      retried: false,
+    });
+    renderRsvp();
+    await screen.findByRole('heading', { name: 'Your invitation' });
+    await user.type(screen.getByLabelText('Reply'), 'hmm');
+    await user.click(screen.getByRole('button', { name: 'Read reply' }));
+    expect(
+      await screen.findByText('I could not read that reply. Check the fields and fill them in.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Unsure answer')).toBeTruthy();
+    expect(screen.queryByText(/No pude leer esa respuesta/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^ES$/ }));
+    expect(screen.getByText('No pude leer esa respuesta. Revisa los campos y complétalos.')).toBeTruthy();
+    expect(screen.getByText('Respuesta poco segura')).toBeTruthy();
+    expect(screen.queryByText('Unsure answer')).toBeNull();
+  });
+
   it('shows an empty form with a revisa note when extraction fails', async () => {
     const user = userEvent.setup();
     extractRsvp.mockResolvedValue({

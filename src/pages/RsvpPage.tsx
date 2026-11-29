@@ -80,6 +80,7 @@ const COPY = {
     confirmTab: 'Confirmar',
     detailsTab: 'Detalles',
     later: 'Esa parte llega después.',
+    sections: 'Secciones',
     labels: { vegetarian: 'Vegetariano', vegan: 'Vegano', gluten_free: 'Sin gluten', kids_menu: 'Menú infantil' },
     songsTitle: 'Canciones para el DJ',
     songsHint: 'Escribe hasta 3 canciones que quieras escuchar. Puedes dejarlas en blanco.',
@@ -111,8 +112,8 @@ const COPY = {
     code: 'Invite code',
     read: 'Read reply',
     reading: 'Reading the reply…',
-    revisa: 'No pude leer esa respuesta. Revisa los campos y complétalos.',
-    unsure: 'Respuesta poco segura',
+    revisa: 'I could not read that reply. Check the fields and fill them in.',
+    unsure: 'Unsure answer',
     check: 'Check these fields before sending.',
     attending: 'Are you coming?',
     yes: 'Yes, we will be there',
@@ -142,6 +143,7 @@ const COPY = {
     confirmTab: 'RSVP',
     detailsTab: 'Details',
     later: 'That part comes later.',
+    sections: 'Sections',
     labels: { vegetarian: 'Vegetarian', vegan: 'Vegan', gluten_free: 'Gluten free', kids_menu: 'Kids menu' },
     songsTitle: 'Songs for the DJ',
     songsHint: 'Add up to 3 songs you want to hear. You can leave them blank.',
@@ -197,7 +199,7 @@ function RsvpScreen() {
   const [allergy, setAllergy] = useState('');
   const [busy, setBusy] = useState(false);
   const [savingRsvp, setSavingRsvp] = useState(false);
-  const [note, setNote] = useState('');
+  const [unread, setUnread] = useState(false);
   const [unsure, setUnsure] = useState(false);
   const [readRoute, setReadRoute] = useState<Route | null>(null);
   const [failed, setFailed] = useState(false);
@@ -227,7 +229,7 @@ function RsvpScreen() {
   async function readReply() {
     if (!CODE_PATTERN.test(code.trim()) || message.trim().length < 2) return;
     setBusy(true);
-    setNote('');
+    setUnread(false);
     setUnsure(false);
     setFailed(false);
     try {
@@ -240,7 +242,7 @@ function RsvpScreen() {
         const blank = emptyDraft();
         setDraft(blank);
         setBaseline(blank);
-        setNote(copy.revisa);
+        setUnread(true);
       } else {
         setDraft(attempt.extraction);
         setBaseline(attempt.extraction);
@@ -479,7 +481,7 @@ function RsvpScreen() {
               <h1>{copy.title}</h1>
               {readRoute ? <RouteBadge route={readRoute} lang={lang} /> : null}
               {unsure ? <p className="hint">{copy.unsure}</p> : null}
-              {note ? <p role="status">{note}</p> : null}
+              {unread ? <p role="status">{copy.revisa}</p> : null}
               {review ? <p className="hint">{copy.check}</p> : null}
             </section>
             <section className={`r-sec card${review ? ' review' : ''}`}>
@@ -713,7 +715,7 @@ function RsvpScreen() {
           </section>
         ) : null}
       </main>
-      <nav className="tabbar" aria-label="Secciones">
+      <nav className="tabbar" aria-label={copy.sections}>
         <button type="button" onClick={() => navigate('/')}>
           <Icon name="question" size={24} />
           {copy.askTab}

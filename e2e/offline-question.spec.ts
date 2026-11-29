@@ -43,3 +43,14 @@ test('offline: second question short-circuits and banner stays offline', async (
   await context.setOffline(false);
   await expect(page.getByText('No signal.')).toHaveCount(0, { timeout: 25_000 });
 });
+
+test('banner clears within about 2s after the network returns', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Lucía');
+  await context.setOffline(true);
+  await expect(page.getByText('No signal.')).toBeVisible();
+  const started = Date.now();
+  await context.setOffline(false);
+  await expect(page.getByText('No signal.')).toHaveCount(0, { timeout: 2_500 });
+  expect(Date.now() - started).toBeLessThan(2_500);
+});
