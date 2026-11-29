@@ -109,6 +109,7 @@ const COPY = {
     songCancel: 'Cancelar',
     songEmpty: 'No pude leer el pedido. Completa los campos.',
     songSaved: 'Canción guardada',
+    songQueued: 'Guardado, se enviará al volver la señal',
     songNeed: 'Escribe al menos el título, el artista o la dedicatoria.',
   },
   en: {
@@ -167,6 +168,7 @@ const COPY = {
     songCancel: 'Cancel',
     songEmpty: 'Could not read that request. Fill in the fields.',
     songSaved: 'Song saved',
+    songQueued: 'Saved, will send when back online',
     songNeed: 'Enter a title, an artist, or a dedication.',
   },
 } as const;
@@ -357,7 +359,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
     setSongBusy(true);
     setFailed(false);
     try {
-      await saveSong(
+      const outcome = await saveSong(
         toSavedSong(
           songHouseholdId(getSessionId()),
           1,
@@ -374,7 +376,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
       );
       setSongDraft(null);
       setSongText('');
-      publish({ title: copy.songSaved });
+      publish({ title: outcome === 'queued' ? copy.songQueued : copy.songSaved });
     } catch (caught) {
       logGuestFailure(caught);
       setFailed(true);

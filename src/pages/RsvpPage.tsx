@@ -68,6 +68,8 @@ const COPY = {
     skip: 'Omitir canciones',
     send: 'Enviar respuesta',
     sent: 'Respuesta enviada',
+    rsvpQueued: 'Respuesta guardada, se enviará al volver la señal',
+    songsQueued: 'Canciones guardadas, se enviarán al volver la señal',
     thanks: 'Gracias por confirmar',
     when: 'Los esperamos',
     attend: 'Asisten',
@@ -128,6 +130,8 @@ const COPY = {
     skip: 'Skip songs',
     send: 'Send reply',
     sent: 'Reply sent',
+    rsvpQueued: 'Reply saved, will send when back online',
+    songsQueued: 'Songs saved, will send when back online',
     thanks: 'Thank you for confirming',
     when: 'We will see you',
     attend: 'Attending',
@@ -269,9 +273,10 @@ function RsvpScreen() {
     setFailed(false);
     try {
       markLastPromptDetails({ edited_by_guest: edited, confidence: next.confidence });
-      await saveRsvp(toSavedRsvp(code.trim(), next, edited));
+      const outcome = await saveRsvp(toSavedRsvp(code.trim(), next, edited));
       setDraft(next);
       setSubmittedSongs([]);
+      if (outcome === 'queued') publish({ title: copy.rsvpQueued });
       if (next.attending === 'yes' || next.attending === 'maybe') {
         setStep('songs');
       } else {
@@ -299,6 +304,7 @@ function RsvpScreen() {
     const savedList: SubmittedSong[] = [];
     let anyAmbiguous = false;
     let anyError = false;
+    let anyQueued = false;
 
     let attempts;
     try {
@@ -327,12 +333,13 @@ function RsvpScreen() {
         };
         const dedicatedTo = dedicationFor[item.slot - 1]?.trim() ?? '';
         const message = dedicationMessage[item.slot - 1]?.trim() ?? '';
-        await saveSong(
+        const outcome = await saveSong(
           toSavedSong(code.trim(), item.slot, extraction, item.text, {
             dedicated_to: dedicatedTo || null,
             dedication_message: message || null,
           }),
         );
+        if (outcome === 'queued') anyQueued = true;
         if (extraction.ambiguous || extraction.title === null) {
           anyAmbiguous = true;
         }
@@ -358,6 +365,9 @@ function RsvpScreen() {
     }
     if (anyError) {
       publish({ title: copy.songError });
+    }
+    if (anyQueued) {
+      publish({ title: copy.songsQueued });
     }
     if (savedList.length === 0 && anyError) {
       return;

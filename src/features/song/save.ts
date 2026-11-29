@@ -1,5 +1,7 @@
 import { addDoc, collection, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { getFirestoreDb } from '../../firebase/client';
+import { isOfflineNow } from '../../lib/online';
+import { settleWrite, type SaveOutcome } from '../../lib/queuedWrite';
 import type { SongEnergy, SongExtraction } from './parse';
 
 export const SONG_LIMITS = {
@@ -67,10 +69,12 @@ export function toSavedSong(
   return record;
 }
 
-export async function saveSong(record: SavedSong): Promise<void> {
-  if (import.meta.env.VITE_E2E === 'true') return;
-  const db = getFirestoreDb();
-  await addDoc(collection(db, 'songs'), { ...record });
+export async function saveSong(record: SavedSong): Promise<SaveOutcome> {
+  if (import.meta.env.VITE_E2E === 'true') return isOfflineNow() ? 'queued' : 'saved';
+  return settleWrite(async () => {
+    const db = getFirestoreDb();
+    await addDoc(collection(db, 'songs'), { ...record });
+  });
 }
 
 export async function fetchSongs(): Promise<SavedSong[]> {
