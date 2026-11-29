@@ -1,5 +1,6 @@
 import * as Toast from '@radix-ui/react-toast';
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { readUiLang } from '../lib/uiLang';
 
 export type ToastMessage = {
   title: string;
@@ -22,6 +23,7 @@ type ToastProviderProps = {
 
 export function ToastProvider({ children }: ToastProviderProps) {
   const [toasts, setToasts] = useState<ToastRecord[]>([]);
+  const closeLabel = readUiLang() === 'en' ? 'Close' : 'Cerrar';
 
   function publish(toast: ToastMessage) {
     const id = crypto.randomUUID();
@@ -40,7 +42,7 @@ export function ToastProvider({ children }: ToastProviderProps) {
           <Toast.Root key={toast.id} className="toast" onOpenChange={(open) => !open && dismiss(toast.id)}>
             <Toast.Title className="heading">{toast.title}</Toast.Title>
             {toast.description ? <Toast.Description>{toast.description}</Toast.Description> : null}
-            <Toast.Close className="button button-secondary">Cerrar</Toast.Close>
+            <Toast.Close className="button button-secondary">{closeLabel}</Toast.Close>
           </Toast.Root>
         ))}
         <Toast.Viewport className="toast-viewport" />

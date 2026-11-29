@@ -84,6 +84,30 @@ function composePrompt(prompt: string, system?: string): string {
   return `${system}\n\n${prompt}`;
 }
 
+/** Prompt API output language for the on-device session. Cloud calls keep the prompt text only. */
+export function onDeviceLanguageConfig(
+  lang: AskContext['lang'],
+  enabled: boolean,
+): {
+  onDeviceParams?: {
+    createOptions: {
+      expectedInputs: { type: 'text'; languages: string[] }[];
+      expectedOutputs: { type: 'text'; languages: string[] }[];
+    };
+  };
+} {
+  if (!enabled || (lang !== 'en' && lang !== 'es')) return {};
+  const outputLanguage = lang;
+  return {
+    onDeviceParams: {
+      createOptions: {
+        expectedInputs: [{ type: 'text', languages: outputLanguage === 'en' ? ['es', 'en'] : ['es'] }],
+        expectedOutputs: [{ type: 'text', languages: [outputLanguage] }],
+      },
+    },
+  };
+}
+
 function loggedLang(context: AskContext): { lang: 'es' | 'en' } | Record<string, never> {
   if (context.lang === 'es' || context.lang === 'en') return { lang: context.lang };
   return {};
@@ -233,7 +257,10 @@ async function answerOnDevice(prompt: string, context: AskContext): Promise<AskR
   try {
     const app = getOnDeviceFirebaseApp();
     const ai = getAI(app, { backend: new AgentPlatformBackend(vertexLocation()) });
-    const model = getGenerativeModel(ai, { mode: InferenceMode.ONLY_ON_DEVICE }) as HybridModel;
+    const model = getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      ...onDeviceLanguageConfig(context.lang, true),
+    }) as HybridModel;
     const result = await withTimeout((signal) => model.generateContent(fullPrompt, { signal }), AI_TIMEOUT_MS);
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
     const text = readText(result.response);
@@ -379,6 +406,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   const model = getGenerativeModel(ai, {
     mode,
     inCloudParams: { model: cloudModel },
+    ...onDeviceLanguageConfig(context.lang, mode !== InferenceMode.ONLY_IN_CLOUD),
   }) as HybridModel;
 
   if (plan.mode !== 'only_in_cloud') {
