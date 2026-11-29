@@ -28,7 +28,8 @@
       "time": "15:30",
       "title": "Llegada de invitados / Guest arrival",
       "place": "Patio de ceibas",
-      "notes": "Agua y café de bienvenida."
+      "notes": "Agua y café de bienvenida.",
+      "notes_en": "Welcome water and coffee."
     },
     {
       "time": "16:00",
@@ -59,7 +60,8 @@
       "time": "01:00",
       "title": "Cierre / End of celebration",
       "place": "Salón El Encanto",
-      "notes": "El servicio de shuttle cierra a las 01:15."
+      "notes": "El servicio de shuttle cierra a las 01:15.",
+      "notes_en": "The shuttle service ends at 01:15."
     }
   ],
   "dress_code": {
@@ -70,13 +72,13 @@
   "parking": {
     "summary": "Valet gratuito en la entrada de la hacienda y shuttle desde el Centro Comercial El Encuentro.",
     "details": "El valet opera desde las 15:00. Hay un shuttle gratuito desde el parqueo del Centro Comercial El Encuentro (estacionamiento norte) cada 20 minutos de 15:00 a 19:00, y de regreso entre 22:00 y 01:15. No estacionar en el hombro de la carretera.",
-    "details_en": "Valet operates from 15:00. A free shuttle runs from the north lot of Centro Comercial El Encuentro (estacionamiento norte) every 20 minutes from 15:00 to 19:00, and returns between 22:00 and 01:15. Do not park on the highway shoulder.",
+    "details_en": "Valet operates from 15:00. A free shuttle runs from the north parking lot of Centro Comercial El Encuentro every 20 minutes from 15:00 to 19:00, and returns between 22:00 and 01:15. Do not park on the highway shoulder.",
     "notes": "Do not park on the highway shoulder. The last shuttle back leaves at 1:15 a.m."
   },
   "gifts": {
     "summary": "Lluvia de sobres.",
     "details": "Los novios prefieren una lluvia de sobres. No se reciben electrodomésticos. Si desean contribuir al viaje de novios, pueden hacerlo en el sobre o por transferencia a la cuenta que indicará la coordinadora el día del evento. No hay mesa de regalos pública.",
-    "notes": "Money envelopes are preferred. There is no public gift registry. Please do not bring appliances."
+    "notes": "Money envelopes are preferred. Please do not bring appliances. If you would like to contribute to the honeymoon, you can do so in the envelope or by transfer to the account the coordinator will indicate on the day of the event. There is no public gift registry."
   },
   "contacts": [
     {

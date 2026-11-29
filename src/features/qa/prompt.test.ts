@@ -113,7 +113,13 @@ describe('guest prompt', () => {
     for (const prompt of [english, englishSystem]) {
       expect(prompt).toContain('Answer in English.');
       expect(prompt).toContain('Money envelopes are preferred');
+      expect(prompt).toContain('Welcome water and coffee.');
+      expect(prompt).toContain('The shuttle service ends at 01:15.');
+      expect(prompt).toContain('north parking lot');
+      expect(prompt).toContain('contribute to the honeymoon');
       expect(prompt).not.toContain('Los novios prefieren una lluvia de sobres');
+      expect(prompt).not.toContain('Agua y café de bienvenida');
+      expect(prompt).not.toContain('estacionamiento norte');
       expect(prompt).not.toContain('Responde en español.');
     }
     const spanish = buildQaUserTurn({ question: '¿Qué podemos regalar?', lang: 'es', sheet });
@@ -121,7 +127,13 @@ describe('guest prompt', () => {
     for (const prompt of [spanish, spanishSystem]) {
       expect(prompt).toContain('Responde en español.');
       expect(prompt).toContain('Los novios prefieren una lluvia de sobres');
+      expect(prompt).toContain('Agua y café de bienvenida.');
+      expect(prompt).toContain('El servicio de shuttle cierra a las 01:15.');
+      expect(prompt).toContain('estacionamiento norte');
+      expect(prompt).toContain('viaje de novios');
       expect(prompt).not.toContain('Money envelopes are preferred');
+      expect(prompt).not.toContain('Welcome water and coffee');
+      expect(prompt).not.toContain('contribute to the honeymoon');
       expect(prompt).not.toContain('Answer in English.');
     }
   });

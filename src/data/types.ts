@@ -8,6 +8,7 @@ export interface ScheduleItem {
   title: string;
   place?: string;
   notes?: string;
+  notes_en?: string;
 }
 
 export interface InfoBlock {

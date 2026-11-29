@@ -145,7 +145,7 @@ const COPY = {
     offlineLead: 'No signal.',
     offlineRest: 'We can still answer from your phone with the saved details.',
     idkBody: 'It is not in the wedding details, and we will not invent an answer.',
-    askCouple: 'Pregúntale a los novios',
+    askCouple: 'Ask the couple',
     another: 'Ask another question',
     unsure: 'Unsure answer',
     noSource: 'No source',

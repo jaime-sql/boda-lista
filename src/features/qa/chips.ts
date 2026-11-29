@@ -1,5 +1,5 @@
 import type { InfoBlock, ScheduleItem, WeddingInfo } from '../../data/types';
-import { labelForLocale } from './localeSheet';
+import { labelForLocale, scheduleNoteForLocale } from './localeSheet';
 import { UNKNOWN_ANSWER } from './prompt';
 import type { UiLang } from './sheetView';
 
@@ -52,7 +52,7 @@ function formatBlock(block: InfoBlock | undefined, lang: UiLang, lead: Record<Ui
 function formatScheduleItem(item: ScheduleItem, lang: UiLang): string {
   const head = [clean(item.time), labelForLocale(clean(item.title), lang)].filter((part) => part.length > 0).join(' ');
   const place = clean(item.place);
-  const notes = clean(item.notes);
+  const notes = scheduleNoteForLocale(item, lang);
   const withPlace = place && head ? `${head}, ${place}` : head || place;
   if (!withPlace && !notes) return '';
   if (!withPlace) return sentence(notes);

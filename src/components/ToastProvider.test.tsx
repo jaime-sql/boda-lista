@@ -28,6 +28,7 @@ describe('ToastProvider', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Show' }));
     expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Notices' })).toBeTruthy();
     unmount();
 
     localStorage.setItem(UI_LANG_KEY, 'es');
@@ -38,5 +39,6 @@ describe('ToastProvider', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Show' }));
     expect(screen.getByRole('button', { name: 'Cerrar' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Avisos' })).toBeTruthy();
   });
 });
