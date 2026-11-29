@@ -33,7 +33,19 @@ describe('extractRsvp', () => {
     expect(askImpl).toHaveBeenCalledOnce();
     expect(askImpl.mock.calls[0]?.[2]).toBe(false);
     expect(attempt.extraction?.party_size).toBe(3);
+    expect(attempt.songs).toEqual([]);
     expect(attempt.retried).toBe(false);
+  });
+
+  it('prefills song lines from the same reply without another model call', async () => {
+    const askImpl = vi.fn<(prompt: string, system: string, forceCloud: boolean) => Promise<AskResult>>(
+      async () => result(JSON.stringify(valid), 'cloud'),
+    );
+    const attempt = await extractRsvp('Sí, vamos dos. Canciones: QA Song 1 - Artist A, QA Song 2 - Artist B', 'es', askImpl);
+    expect(askImpl).toHaveBeenCalledOnce();
+    expect(attempt.songs).toEqual(['QA Song 1 - Artist A', 'QA Song 2 - Artist B']);
+    const english = await extractRsvp('Yes. Songs: A - B, C - D, E - F, G - H', 'en', askImpl);
+    expect(english.songs).toEqual(['A - B', 'C - D', 'E - F']);
   });
 
   it('retries once in cloud and then gives up', async () => {

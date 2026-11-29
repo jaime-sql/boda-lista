@@ -7,12 +7,20 @@ import type { SavedSong } from '../features/song/save';
 import * as firebaseConfig from '../firebase/config';
 import { RsvpPage, UNSURE_LABEL } from './RsvpPage';
 
-const { extractRsvp, saveRsvp, extractSong, saveSong } = vi.hoisted(() => ({
-  extractRsvp: vi.fn(),
-  saveRsvp: vi.fn<(record: SavedRsvp) => Promise<void>>(async () => undefined),
-  extractSong: vi.fn(),
-  saveSong: vi.fn<(record: SavedSong) => Promise<void>>(async () => undefined),
-}));
+const { extractRsvp, saveRsvp, extractSong, extractSongs, saveSong } = vi.hoisted(() => {
+  const extractSong = vi.fn();
+  return {
+    extractRsvp: vi.fn(),
+    saveRsvp: vi.fn<(record: SavedRsvp) => Promise<void>>(async () => undefined),
+    extractSong,
+    extractSongs: vi.fn(async (items: { text: string }[]) => {
+      const attempts = [];
+      for (const item of items) attempts.push(await extractSong(item.text));
+      return attempts;
+    }),
+    saveSong: vi.fn<(record: SavedSong) => Promise<void>>(async () => undefined),
+  };
+});
 
 vi.mock('../features/rsvp/extract', () => ({
   extractRsvp,
@@ -25,6 +33,7 @@ vi.mock('../features/rsvp/save', async () => {
 
 vi.mock('../features/song/extract', () => ({
   extractSong,
+  extractSongs,
 }));
 
 vi.mock('../features/song/save', async () => {
@@ -47,6 +56,7 @@ afterEach(() => {
   extractRsvp.mockReset();
   saveRsvp.mockClear();
   extractSong.mockReset();
+  extractSongs.mockClear();
   saveSong.mockClear();
   vi.restoreAllMocks();
 });
@@ -132,6 +142,10 @@ describe('RsvpPage', () => {
     await user.type(screen.getByLabelText('Respuesta'), 'Si, vamos tres');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
     expect(await screen.findByRole('button', { name: 'Sí, ahí estaremos' })).toHaveProperty('ariaPressed', 'true');
+    expect(screen.getByText('En la nube')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByText('In the cloud')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'ES' }));
     await user.click(screen.getByRole('button', { name: 'Continuar' }));
 
     expect(await screen.findByRole('heading', { name: 'Canciones para el DJ' })).toBeTruthy();
@@ -167,6 +181,43 @@ describe('RsvpPage', () => {
     expect(screen.getByText('“la de Marc Anthony” (Revisar)')).toBeTruthy();
     expect(screen.getByText('En tu teléfono')).toBeTruthy();
     expect(screen.getByText('En la nube')).toBeTruthy();
+  });
+
+  it('prefills up to three songs from the same RSVP read', async () => {
+    const user = userEvent.setup();
+    extractRsvp.mockResolvedValue({
+      extraction: extracted,
+      songs: ['QA Song 1 - Artist A', 'QA Song 2 - Artist B'],
+      result: {
+        text: '{}',
+        route: 'device',
+        fallbackReason: null,
+        latencyMs: 8,
+        inputChars: 20,
+        outputChars: 40,
+        model: 'gemini-nano',
+      },
+      retried: false,
+    });
+    renderRsvp();
+    await screen.findByRole('heading', { name: 'Tu invitación' });
+    await user.type(screen.getByLabelText('Respuesta'), 'Sí vamos. Canciones: QA Song 1 - Artist A, QA Song 2 - Artist B');
+    await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
+    expect(await screen.findByText('En tu teléfono')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(await screen.findByLabelText('Canción 1')).toHaveProperty('value', 'QA Song 1 - Artist A');
+    expect(screen.getByLabelText('Canción 2')).toHaveProperty('value', 'QA Song 2 - Artist B');
+    expect(screen.getByLabelText('Canción 3')).toHaveProperty('value', '');
+  });
+
+  it('tells an offline guest the reply will send when the network returns', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    renderRsvp();
+    expect(await screen.findByText('Sin conexión: se enviará al volver')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByText('Offline: will send when back online')).toBeTruthy();
+    expect(screen.queryByText('Sin conexión: se enviará al volver')).toBeNull();
   });
 
   it('shows an empty form with a revisa note when extraction fails', async () => {

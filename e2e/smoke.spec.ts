@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { waitForServiceWorker } from './sw';
 
 mkdirSync('docs/screenshots', { recursive: true });
 
@@ -98,19 +99,34 @@ test('quick chip answers from the sheet without Firebase config', async ({ page 
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Lucía Mendoza');
   await page.getByRole('button', { name: 'Horario' }).click();
-  await expect(page.getByText(/16:00 Ceremonia \/ Ceremony, Jardín Principal/)).toBeVisible();
+  await expect(page.getByText(/16:00 Ceremonia, Jardín Principal/)).toBeVisible();
+  await expect(page.getByText(/Ceremony/)).toHaveCount(0);
   await expect(page.getByText('De la ficha de la boda')).toBeVisible();
   await expect(page.getByText('Respuesta poco segura')).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('offline shell stays up and the sheet chip still answers', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Lucía Mendoza');
+  await waitForServiceWorker(page);
+  await context.setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Lucía Mendoza');
+  await page.getByRole('button', { name: 'Horario' }).click();
+  await expect(page.getByText(/16:00 Ceremonia, Jardín Principal/)).toBeVisible();
+  await expect(page.getByText('De la ficha de la boda')).toBeVisible();
+});
+
 test('offline state is visible on both routes', async ({ page, context }) => {
   await page.goto('/');
+  await waitForServiceWorker(page);
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(page.getByText('Sin señal.')).toBeVisible();
   await context.setOffline(false);
   await page.goto('/admin');
+  await waitForServiceWorker(page);
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(page.getByText('Sin conexión.')).toBeVisible();

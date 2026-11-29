@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { waitForServiceWorker } from './sw';
 
 const onlineFields = {
   attending: 'yes',
@@ -116,10 +117,12 @@ test('online reply can skip songs to reach success', async ({ page }) => {
 test('offline reply uses the unsure label before success', async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/rsvp?code=FAM1');
+  await waitForServiceWorker(page);
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await page.getByLabel('Respuesta').fill('Tal vez vamos.');
   await page.getByRole('button', { name: 'Leer respuesta' }).click();
+  await expect(page.getByText('Sin conexión: se enviará al volver')).toBeVisible();
   await expect(page.getByText('Respuesta poco segura')).toBeVisible();
   await expect(page.getByText('Revisa estos campos antes de enviar.')).toBeVisible();
   await page.screenshot({ path: 'docs/screenshots/rsvp-offline-desktop.png', fullPage: true });

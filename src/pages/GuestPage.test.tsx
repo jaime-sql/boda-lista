@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import * as deviceProbe from '../ai/device';
 import * as hybrid from '../ai/hybrid';
 import * as sheetLog from '../ai/sheetLog';
 import type { AskContext, AskResult } from '../ai/types';
@@ -152,7 +153,9 @@ describe('GuestPage', () => {
     expect(screen.queryByText('En la nube')).toBeNull();
     expect(screen.queryByText('En tu teléfono')).toBeNull();
     expect(screen.queryByText(UNSURE_LABEL)).toBeNull();
-    expect(screen.getAllByText(/16:00 Ceremonia \/ Ceremony, Jardín Principal/)).toHaveLength(2);
+    expect(screen.getByText(/16:00 Ceremonia, Jardín Principal/)).toBeTruthy();
+    expect(screen.getByText(/16:00 Ceremony, Jardín Principal/)).toBeTruthy();
+    expect(screen.queryByText(/Ceremonia \/ Ceremony/)).toBeNull();
     expect(screen.getByText(/The wedding is at Hacienda El Sauce, Km 12.5 Carretera a La Libertad/)).toBeTruthy();
     expect(screen.getByText(/25 minutos en carro del centro de Santa Tecla/)).toBeTruthy();
     expect(screen.getByText(/25-minute drive from central Santa Tecla/)).toBeTruthy();
@@ -192,5 +195,30 @@ describe('GuestPage', () => {
     expect(screen.getByRole('alert').textContent).toContain(
       "We couldn't answer right now. Please try again in a moment.",
     );
+  });
+
+  it('points to the wedding-info chips when offline and the phone has no model', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.spyOn(deviceProbe, 'probeDeviceModel').mockResolvedValue('unavailable');
+    const requestAnswer = vi.fn(async () => {
+      throw new Error('ai/offline-raw');
+    });
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={requestAnswer} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1 });
+    await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Usa las preguntas rápidas de la ficha.');
+    expect(alert.textContent).not.toContain('ai/offline-raw');
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByRole('alert').textContent).toContain('Use the quick questions on the wedding info.');
+    expect(screen.getByRole('alert').textContent).not.toContain('preguntas rápidas');
   });
 });

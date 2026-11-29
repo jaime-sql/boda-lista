@@ -1,11 +1,14 @@
 import type { AskResult } from '../../ai/types';
 import { ask } from '../../ai/hybrid';
 import { markLastPromptDetails } from '../../debug/sessionLog';
+import { songsMentionedInReply } from './mentionedSongs';
 import { buildRsvpUserPrompt, RSVP_SYSTEM } from './prompt';
 import { parseRsvpOutput, type RsvpExtraction } from './parse';
 
 export interface RsvpAttempt {
   extraction: RsvpExtraction | null;
+  /** Song lines taken from the same reply. No extra model call. */
+  songs: string[];
   result: AskResult;
   retried: boolean;
 }
@@ -40,18 +43,19 @@ export async function extractRsvp(
   lang: 'es' | 'en',
   askImpl: AskRsvp = askRsvp,
 ): Promise<RsvpAttempt> {
+  const songs = songsMentionedInReply(text);
   const prompt = buildRsvpUserPrompt(text, lang);
   const first = await askImpl(prompt, RSVP_SYSTEM, false, lang);
   const parsed = parseRsvpOutput(first.text);
   if (parsed) {
     markLastPromptDetails({ confidence: parsed.confidence });
-    return { extraction: parsed, result: first, retried: false };
+    return { extraction: parsed, songs, result: first, retried: false };
   }
   const second = await askImpl(prompt, RSVP_SYSTEM, true, lang);
   const retried = parseRsvpOutput(second.text);
   if (retried) {
     markLastPromptDetails({ confidence: retried.confidence });
-    return { extraction: retried, result: second, retried: true };
+    return { extraction: retried, songs, result: second, retried: true };
   }
-  return { extraction: null, result: second, retried: true };
+  return { extraction: null, songs, result: second, retried: true };
 }

@@ -11,8 +11,8 @@ const info = pack as WeddingInfo;
 
 const PRESENT: Record<ChipTopic, { es: string[]; en: string[] }> = {
   schedule: {
-    es: ['Horario:', '16:00', 'Ceremonia / Ceremony', 'Jardín Principal', '01:15'],
-    en: ['Schedule:', '16:00', 'Ceremonia / Ceremony', 'Jardín Principal', '01:15'],
+    es: ['Horario:', '16:00', 'Ceremonia', 'Jardín Principal', '01:15'],
+    en: ['Schedule:', '16:00', 'Ceremony', 'Jardín Principal', '01:15'],
   },
   venue: {
     es: [
@@ -89,6 +89,26 @@ describe('quick chips', () => {
       expect(formatChipAnswer(without(topic), topic, lang)).toBe(UNKNOWN_ANSWER);
     },
   );
+
+  it('uses only the active language on bilingual schedule and contact labels', () => {
+    const spanish = formatChipAnswer(info, 'schedule', 'es');
+    const english = formatChipAnswer(info, 'schedule', 'en');
+    expect(spanish).toContain('Ceremonia');
+    expect(spanish).toContain('Llegada de invitados');
+    expect(spanish).not.toContain('/ Ceremony');
+    expect(spanish).not.toContain('Guest arrival');
+    expect(english).toContain('Ceremony');
+    expect(english).toContain('Guest arrival');
+    expect(english).not.toContain('Ceremonia / Ceremony');
+    expect(english).not.toContain('Llegada de invitados');
+
+    const spanishContacts = formatChipAnswer(info, 'contacts', 'es');
+    const englishContacts = formatChipAnswer(info, 'contacts', 'en');
+    expect(spanishContacts).toContain('Coordinadora de boda');
+    expect(spanishContacts).not.toContain('Wedding coordinator');
+    expect(englishContacts).toContain('Wedding coordinator');
+    expect(englishContacts).not.toContain('Coordinadora de boda');
+  });
 
   it('does not import the model client', () => {
     const source = readFileSync(join(process.cwd(), 'src/features/qa/chips.ts'), 'utf8');

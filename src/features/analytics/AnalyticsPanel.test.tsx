@@ -78,7 +78,7 @@ describe('AnalyticsPanel', () => {
     expect(screen.getByText('El texto era muy largo')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Descargar rollup.json/ })).toBeTruthy();
     expect(screen.queryByText('Confianza baja, bajo el umbral de cada función')).toBeNull();
-    expect(screen.getByText('Errores / Errors: 0')).toBeTruthy();
+    expect(screen.getByText('Errores: 0')).toBeTruthy();
   });
 
   it('shows failed calls beside the metrics and leaves them out of the percentages', async () => {
@@ -98,7 +98,7 @@ describe('AnalyticsPanel', () => {
     renderPanel();
     expect(await screen.findByText('75 %')).toBeTruthy();
     expect(screen.getByText('de 40 respuestas con IA')).toBeTruthy();
-    expect(screen.getByText('Errores / Errors: 6 · es 4 · en 2')).toBeTruthy();
+    expect(screen.getByText('Errores: 6 · es 4 · en 2')).toBeTruthy();
     expect(screen.queryByText('20.0 s')).toBeNull();
     const view = buildRollup(
       [
@@ -107,7 +107,9 @@ describe('AnalyticsPanel', () => {
       ],
       NOW,
     ).windows.all;
-    expect(formatErrorCount(view)).toBe('Errores / Errors: 2 · es 1 · en 1');
+    expect(formatErrorCount(view)).toBe('Errores: 2 · es 1 · en 1');
+    expect(formatErrorCount(view, 'en')).toBe('Errors: 2 · es 1 · en 1');
+    expect(formatErrorCount(view, 'en')).not.toContain('Errores');
   });
 
   it('shows the few-data text instead of a percentage under the minimum sample', async () => {

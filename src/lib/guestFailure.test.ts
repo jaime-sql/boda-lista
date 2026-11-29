@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FirebaseEnv } from '../firebase/config';
-import { logGuestFailure } from './guestFailure';
+import { guestFailureCopy, logGuestFailure, OFFLINE_NO_MODEL } from './guestFailure';
 
 const complete: FirebaseEnv = {
   VITE_FIREBASE_API_KEY: 'api',
@@ -33,6 +33,15 @@ describe('logGuestFailure', () => {
     expect(spy).toHaveBeenCalledWith(
       'Firebase disabled: missing VITE_FIREBASE_API_KEY, VITE_APPCHECK_SITE_KEY',
     );
+  });
+
+  it('points offline guests without a model at the wedding-info chips, in one language', () => {
+    expect(guestFailureCopy('es', { online: false, deviceReady: false })).toEqual(OFFLINE_NO_MODEL.es);
+    expect(guestFailureCopy('en', { online: false, deviceReady: false }).body).toContain('quick questions');
+    expect(guestFailureCopy('en', { online: false, deviceReady: false }).body).not.toContain('preguntas rápidas');
+    expect(guestFailureCopy('es', { online: false, deviceReady: false }).body).not.toContain('quick questions');
+    expect(guestFailureCopy('es', { online: true, deviceReady: false }).title).toBe('No pudimos responder ahora');
+    expect(guestFailureCopy('en', { online: false, deviceReady: true }).title).toBe("We couldn't answer right now");
   });
 
   it('logs an App Check or AI error when every required variable is set', () => {

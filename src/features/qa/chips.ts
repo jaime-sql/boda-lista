@@ -1,4 +1,5 @@
 import type { InfoBlock, ScheduleItem, WeddingInfo } from '../../data/types';
+import { labelForLocale } from './localeSheet';
 import { UNKNOWN_ANSWER } from './prompt';
 import type { UiLang } from './sheetView';
 
@@ -48,8 +49,8 @@ function formatBlock(block: InfoBlock | undefined, lang: UiLang, lead: Record<Ui
   return `${lead[lang]} ${sentence(text)}`;
 }
 
-function formatScheduleItem(item: ScheduleItem): string {
-  const head = [clean(item.time), clean(item.title)].filter((part) => part.length > 0).join(' ');
+function formatScheduleItem(item: ScheduleItem, lang: UiLang): string {
+  const head = [clean(item.time), labelForLocale(clean(item.title), lang)].filter((part) => part.length > 0).join(' ');
   const place = clean(item.place);
   const notes = clean(item.notes);
   const withPlace = place && head ? `${head}, ${place}` : head || place;
@@ -61,7 +62,7 @@ function formatScheduleItem(item: ScheduleItem): string {
 
 function formatSchedule(info: WeddingInfo, lang: UiLang): string {
   const items = (Array.isArray(info.schedule) ? info.schedule : [])
-    .map(formatScheduleItem)
+    .map((item) => formatScheduleItem(item, lang))
     .filter((line) => line.length > 0);
   if (items.length === 0) return UNKNOWN_ANSWER;
   const lead = lang === 'en' ? 'Schedule:' : 'Horario:';
@@ -92,7 +93,7 @@ function formatVenue(info: WeddingInfo, lang: UiLang): string {
 function formatContacts(info: WeddingInfo, lang: UiLang): string {
   const people = (Array.isArray(info.contacts) ? info.contacts : [])
     .map((contact) =>
-      [contact.name, contact.role, contact.email, contact.phone]
+      [contact.name, labelForLocale(contact.role, lang), contact.email, contact.phone]
         .map((part) => clean(part))
         .filter((part) => part.length > 0)
         .join(', '),

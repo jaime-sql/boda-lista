@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RouteBadge } from '../components/RouteBadge';
 import { Icon } from '../components/Icon';
+import { LangToggle } from '../components/LangToggle';
 import { ToastProvider, useToast } from '../components/ToastProvider';
 import type { Route } from '../ai/types';
 import { markLastPromptDetails } from '../debug/sessionLog';
@@ -10,7 +11,7 @@ import type { WeddingInfo } from '../data/types';
 import { extractRsvp } from '../features/rsvp/extract';
 import { sameExtraction, type RsvpExtraction } from '../features/rsvp/parse';
 import { saveRsvp, toSavedRsvp } from '../features/rsvp/save';
-import { extractSong } from '../features/song/extract';
+import { extractSongs } from '../features/song/extract';
 import { saveSong, toSavedSong } from '../features/song/save';
 import { calendarUrl, dateLine, mapsUrl, partnerInitials, type UiLang } from '../features/qa/sheetView';
 import { GUEST_FAILURE, logGuestFailure } from '../lib/guestFailure';
@@ -25,7 +26,7 @@ interface SubmittedSong {
   artist: string | null;
   ambiguous: boolean;
   raw_text: string;
-  route: Route;
+  route: Route | null;
   unsure: boolean;
 }
 
@@ -76,6 +77,7 @@ const COPY = {
     labels: { vegetarian: 'Vegetariano', vegan: 'Vegano', gluten_free: 'Sin gluten', kids_menu: 'Menú infantil' },
     songsTitle: 'Canciones para el DJ',
     songsHint: 'Escribe hasta 3 canciones que quieras escuchar. Puedes dejarlas en blanco.',
+    offlineQueue: 'Sin conexión: se enviará al volver',
     songsOfflineHint: 'Sin señal: las canciones se revisan en tu teléfono antes de guardarse.',
     songLabel: (n: number) => `Canción ${n}`,
     songPlaceholder: 'Título o "la de Marc Anthony"',
@@ -128,6 +130,7 @@ const COPY = {
     labels: { vegetarian: 'Vegetarian', vegan: 'Vegan', gluten_free: 'Gluten free', kids_menu: 'Kids menu' },
     songsTitle: 'Songs for the DJ',
     songsHint: 'Add up to 3 songs you want to hear. You can leave them blank.',
+    offlineQueue: 'Offline: will send when back online',
     songsOfflineHint: 'Offline: your device reads the songs before saving.',
     songLabel: (n: number) => `Song ${n}`,
     songPlaceholder: 'Title or "the Marc Anthony song"',
@@ -175,6 +178,7 @@ function RsvpScreen() {
   const [savingRsvp, setSavingRsvp] = useState(false);
   const [note, setNote] = useState('');
   const [unsure, setUnsure] = useState(false);
+  const [readRoute, setReadRoute] = useState<Route | null>(null);
   const [failed, setFailed] = useState(false);
   const [songTexts, setSongTexts] = useState<string[]>(['', '', '']);
   const [savingSongs, setSavingSongs] = useState(false);
@@ -210,6 +214,9 @@ function RsvpScreen() {
     try {
       const attempt = await extractRsvp(message.trim(), lang);
       setUnsure(attempt.result.fallbackReason === 'offline_no_threshold');
+      setReadRoute(attempt.result.route);
+      const mentioned = attempt.songs ?? [];
+      setSongTexts([mentioned[0] ?? '', mentioned[1] ?? '', mentioned[2] ?? '']);
       if (!attempt.extraction) {
         const blank = emptyDraft();
         setDraft(blank);
@@ -278,9 +285,24 @@ function RsvpScreen() {
     let anyAmbiguous = false;
     let anyError = false;
 
-    for (const item of filled) {
+    let attempts;
+    try {
+      attempts = await extractSongs(filled, lang);
+    } catch {
+      setSavingSongs(false);
+      publish({ title: copy.songError });
+      return;
+    }
+
+    for (let index = 0; index < filled.length; index += 1) {
+      const item = filled[index];
+      const attempt = attempts[index];
+      if (!item || !attempt) continue;
+      if (attempt.failed) {
+        anyError = true;
+        continue;
+      }
       try {
-        const attempt = await extractSong(item.text, lang);
         const extraction = attempt.extraction ?? {
           title: null,
           artist: null,
@@ -298,7 +320,7 @@ function RsvpScreen() {
           artist: extraction.artist,
           ambiguous: extraction.ambiguous || extraction.title === null,
           raw_text: item.text,
-          route: attempt.result.route,
+          route: attempt.deterministic ? null : attempt.result.route,
           unsure: attempt.result.fallbackReason === 'offline_no_threshold',
         });
       } catch {
@@ -351,16 +373,14 @@ function RsvpScreen() {
       <div className="weave" />
       <header className="appbar">
         <div className="mono">{sheet ? partnerInitials(sheet) : '··'}</div>
-        <div className="seg" role="group" aria-label={lang === 'es' ? 'Idioma' : 'Language'}>
-          <button type="button" aria-pressed={lang === 'es'} onClick={() => setLang('es')}>
-            ES
-          </button>
-          <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>
-            EN
-          </button>
-        </div>
+        <LangToggle lang={lang} onChange={setLang} />
       </header>
       <main className="screen">
+        {!online ? (
+          <p className="hint" role="status">
+            {copy.offlineQueue}
+          </p>
+        ) : null}
         {failed ? (
           <div className="banner banner-danger" role="alert">
             <div>
@@ -412,6 +432,7 @@ function RsvpScreen() {
             <section className="r-head">
               <p className="eyebrow">{copy.eyebrow}</p>
               <h1>{copy.title}</h1>
+              {readRoute ? <RouteBadge route={readRoute} lang={lang} /> : null}
               {unsure ? <p className="hint">{copy.unsure}</p> : null}
               {note ? <p role="status">{note}</p> : null}
               {review ? <p className="hint">{copy.check}</p> : null}
@@ -595,7 +616,7 @@ function RsvpScreen() {
                                 : `“${item.raw_text}” (${copy.songReviewTag})`}
                             </span>
                             <div className="r-song-meta">
-                              <RouteBadge route={item.route} lang={lang} />
+                              {item.route ? <RouteBadge route={item.route} lang={lang} /> : null}
                               {item.unsure ? <span className="sm muted">{copy.unsure}</span> : null}
                             </div>
                           </li>

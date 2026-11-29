@@ -6,7 +6,14 @@ import {
   type AppCheck,
 } from 'firebase/app-check';
 import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  connectFirestoreEmulator,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 import { logGuestFailure } from '../lib/guestFailure';
 import { applyDebugToken, readFirebaseConfig } from './config';
 
@@ -20,6 +27,16 @@ let services: FirebaseServices | null = null;
 let appCheck: AppCheck | null = null;
 let problem: 'missing' | 'failed' | null = null;
 let emulatorsConnected = false;
+
+function openFirestore(app: FirebaseApp): Firestore {
+  try {
+    return initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+  } catch {
+    return getFirestore(app);
+  }
+}
 
 export function getFirebaseProblem(): 'missing' | 'failed' | null {
   if (services) return null;
@@ -43,7 +60,7 @@ export function initFirebase(): FirebaseServices | null {
       isTokenAutoRefreshEnabled: true,
     });
     const auth = getAuth(app);
-    const db = getFirestore(app);
+    const db = openFirestore(app);
     if (config.useEmulators && !emulatorsConnected) {
       connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
       connectFirestoreEmulator(db, '127.0.0.1', 8080);

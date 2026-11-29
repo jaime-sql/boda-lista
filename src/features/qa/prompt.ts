@@ -1,11 +1,21 @@
-export {
-  UNKNOWN_ANSWER,
-  UNKNOWN_ANSWER_EN,
-  GUEST_QUESTION_OUTPUT_SHAPE,
-  buildQaSystemPrompt,
-  buildQaUserTurn,
+import type { WeddingInfo } from '../../data/types';
+import { sheetForLocale } from './localeSheet';
+import {
+  buildQaSystemPrompt as buildQaSystemPromptRaw,
+  buildQaUserTurn as buildQaUserTurnRaw,
 } from './qaRequest.js';
+
+export { UNKNOWN_ANSWER, UNKNOWN_ANSWER_EN, GUEST_QUESTION_OUTPUT_SHAPE } from './qaRequest.js';
 export type { QaLang } from './qaRequest.js';
+
+export function buildQaSystemPrompt(info: WeddingInfo, lang: 'es' | 'en' = 'es'): string {
+  return buildQaSystemPromptRaw(sheetForLocale(info, lang));
+}
+
+export function buildQaUserTurn(input: { question: string; lang: 'es' | 'en'; sheet: WeddingInfo }): string {
+  const lang = input.lang === 'en' ? 'en' : 'es';
+  return buildQaUserTurnRaw({ ...input, lang, sheet: sheetForLocale(input.sheet, lang) });
+}
 
 export interface GuestModelAnswer {
   answer: string;

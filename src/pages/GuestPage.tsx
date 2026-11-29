@@ -7,12 +7,13 @@ import { logSheetDecision } from '../ai/sheetLog';
 import type { AskContext, AskResult, Route } from '../ai/types';
 import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import { Icon, Izote } from '../components/Icon';
+import { LangToggle } from '../components/LangToggle';
 import { RouteBadge } from '../components/RouteBadge';
 import { useToast } from '../components/ToastProvider';
 import { resolveWeddingInfo } from '../data/loadWeddingInfo';
 import type { WeddingInfo } from '../data/types';
 import { markLastPromptDetails } from '../debug/sessionLog';
-import { GUEST_FAILURE, logGuestFailure } from '../lib/guestFailure';
+import { guestFailureCopy, logGuestFailure } from '../lib/guestFailure';
 import { CHIP_TOPICS, formatChipAnswer, type ChipTopic } from '../features/qa/chips';
 import { detectQuestionLanguage } from '../features/qa/language';
 import {
@@ -218,7 +219,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
       const questionLang = detectQuestionLanguage(trimmed, lang);
       const result = await requestAnswer(buildQaUserTurn({ question: trimmed, lang: questionLang, sheet }), {
         feature: 'guest_question',
-        system: buildQaSystemPrompt(sheet),
+        system: buildQaSystemPrompt(sheet, questionLang),
         lang: questionLang,
       });
       const parsed = parseGuestModelAnswer(result.text);
@@ -242,7 +243,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
     } catch (caught) {
       logGuestFailure(caught);
       setFailed(true);
-      const failure = GUEST_FAILURE[lang];
+      const failure = guestFailureCopy(lang, { online, deviceReady: device === 'available' || device === null });
       publish({ title: failure.title, description: failure.body });
     } finally {
       setPendingQuestion(null);
@@ -283,14 +284,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
       <div className="weave" />
       <header className="appbar">
         <div className="mono">{sheet ? partnerInitials(sheet) : '··'}</div>
-        <div className="seg" role="group" aria-label={lang === 'es' ? 'Idioma' : 'Language'}>
-          <button type="button" aria-pressed={lang === 'es'} onClick={() => setLang('es')}>
-            ES
-          </button>
-          <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>
-            EN
-          </button>
-        </div>
+        <LangToggle lang={lang} onChange={setLang} />
       </header>
       {sheetStatus === 'error' ? (
         <div className="g-main">
@@ -412,7 +406,10 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
         {failed ? (
           <div className="banner banner-danger" role="alert">
             <div>
-              <b>{GUEST_FAILURE[lang].title}.</b> {GUEST_FAILURE[lang].body}
+              <b>
+                {guestFailureCopy(lang, { online, deviceReady: device === 'available' || device === null }).title}.
+              </b>{' '}
+              {guestFailureCopy(lang, { online, deviceReady: device === 'available' || device === null }).body}
             </div>
           </div>
         ) : null}

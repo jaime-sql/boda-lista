@@ -125,4 +125,25 @@ describe('AdminPage DJ playlist', () => {
     await user.click(screen.getByRole('button', { name: 'Imprimir' }));
     expect(printSpy).toHaveBeenCalledOnce();
   });
+
+  it('switches every organizer string to English', async () => {
+    const user = userEvent.setup();
+    fetchSongs.mockResolvedValue([]);
+    render(
+      <ToastProvider>
+        <AdminPage />
+      </ToastProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Diagnóstico' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByRole('heading', { name: 'Diagnostics' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'How the AI answers' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'DJ playlist' })).toBeTruthy();
+    expect(await screen.findByText('No songs yet')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Latest logs' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'What is saved' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Diagnóstico' })).toBeNull();
+    expect(screen.queryByText('Errores / Errors')).toBeNull();
+  });
 });

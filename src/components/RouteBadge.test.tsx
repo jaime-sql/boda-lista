@@ -13,6 +13,12 @@ describe('RouteBadge', () => {
     expect(sheet).not.toContain('En tu teléfono');
   });
 
+  it('names device and cloud routes in English when the page locale is English', () => {
+    expect(renderToStaticMarkup(<RouteBadge route="device" lang="en" />)).toContain('On your phone');
+    expect(renderToStaticMarkup(<RouteBadge route="cloud" lang="en" />)).toContain('In the cloud');
+    expect(renderToStaticMarkup(<RouteBadge route="device" lang="en" />)).not.toContain('En tu teléfono');
+  });
+
   it('names a sheet answer in English when the page locale is English', () => {
     const sheet = renderToStaticMarkup(<RouteBadge route="sheet" lang="en" />);
     expect(sheet).toContain('From the wedding info');

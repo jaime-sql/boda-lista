@@ -35,15 +35,16 @@ type ErrorStateProps = {
   title: string;
   detail: string;
   onRetry: () => void;
+  retryLabel?: string;
 };
 
-export function ErrorState({ title, detail, onRetry }: ErrorStateProps) {
+export function ErrorState({ title, detail, onRetry, retryLabel = 'Reintentar' }: ErrorStateProps) {
   return (
     <div className="card pad stack gap-3" role="alert">
       <h2 className="section-title">{title}</h2>
       <p>{detail}</p>
       <button type="button" className="btn btn-primary" onClick={onRetry}>
-        Reintentar
+        {retryLabel}
       </button>
     </div>
   );
@@ -51,13 +52,14 @@ export function ErrorState({ title, detail, onRetry }: ErrorStateProps) {
 
 type OfflineStateProps = {
   detail: string;
+  lead?: string;
 };
 
-export function OfflineState({ detail }: OfflineStateProps) {
+export function OfflineState({ detail, lead = 'Sin conexión.' }: OfflineStateProps) {
   return (
     <div className="banner banner-offline" role="status">
       <div>
-        <b>Sin conexión.</b> {detail}
+        <b>{lead}</b> {detail}
       </div>
     </div>
   );
