@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import sample from '../../data/wedding_info.sample.json';
 import wedding from '../../../data/wedding_info.json';
 import type { WeddingInfo } from '../../data/types';
-import { UNKNOWN_ANSWER, UNKNOWN_ANSWER_EN, buildQaSystemPrompt, buildQaUserTurn, parseGuestModelAnswer } from './prompt';
+import {
+  UNKNOWN_ANSWER,
+  UNKNOWN_ANSWER_EN,
+  buildQaSystemPrompt,
+  buildQaUserTurn,
+  parseGuestModelAnswer,
+  showLowConfidenceLabel,
+} from './prompt';
 
 describe('guest prompt', () => {
   it('uses the exact out-of-scope sentence and the sample sheet', () => {
@@ -80,5 +87,42 @@ describe('guest prompt', () => {
       answer: 'La ceremonia es a las 16:00.',
       confidence: null,
     });
+  });
+
+  it('reads confidence at the end, inline, or not at all, and strips it from the answer', () => {
+    expect(parseGuestModelAnswer('Los novios prefieren una lluvia de sobres. Confidence: 1.0')).toEqual({
+      answer: 'Los novios prefieren una lluvia de sobres.',
+      confidence: 1,
+    });
+    expect(parseGuestModelAnswer('Money envelopes are preferred (confidence: 0.8) tonight.')).toEqual({
+      answer: 'Money envelopes are preferred tonight.',
+      confidence: 0.8,
+    });
+    expect(parseGuestModelAnswer('The ceremony is at 16:00.')).toEqual({
+      answer: 'The ceremony is at 16:00.',
+      confidence: null,
+    });
+    expect(showLowConfidenceLabel(null)).toBe(false);
+    expect(showLowConfidenceLabel(1)).toBe(false);
+  });
+
+  it('selects facts and the answer instruction from the UI language', () => {
+    const sheet = wedding as WeddingInfo;
+    const english = buildQaUserTurn({ question: 'What can we give as a gift?', lang: 'en', sheet });
+    const englishSystem = buildQaSystemPrompt(sheet, 'en');
+    for (const prompt of [english, englishSystem]) {
+      expect(prompt).toContain('Answer in English.');
+      expect(prompt).toContain('Money envelopes are preferred');
+      expect(prompt).not.toContain('Los novios prefieren una lluvia de sobres');
+      expect(prompt).not.toContain('Responde en español.');
+    }
+    const spanish = buildQaUserTurn({ question: '¿Qué podemos regalar?', lang: 'es', sheet });
+    const spanishSystem = buildQaSystemPrompt(sheet, 'es');
+    for (const prompt of [spanish, spanishSystem]) {
+      expect(prompt).toContain('Responde en español.');
+      expect(prompt).toContain('Los novios prefieren una lluvia de sobres');
+      expect(prompt).not.toContain('Money envelopes are preferred');
+      expect(prompt).not.toContain('Answer in English.');
+    }
   });
 });

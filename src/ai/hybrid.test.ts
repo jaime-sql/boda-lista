@@ -224,6 +224,12 @@ describe('ask', () => {
     const result = await ask('hola', { feature: 'guest_question', lang: 'en' });
     expect(getGenerativeModel).toHaveBeenCalledWith(expect.anything(), {
       mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: {
+        createOptions: {
+          expectedInputs: [{ type: 'text', languages: ['es', 'en'] }],
+          expectedOutputs: [{ type: 'text', languages: ['en'] }],
+        },
+      },
     });
     expect(getFirebaseApp).not.toHaveBeenCalled();
     expect(getFirestoreDb).not.toHaveBeenCalled();
@@ -349,6 +355,12 @@ describe('ask', () => {
     expect(getGenerativeModel).toHaveBeenCalledWith(expect.anything(), {
       mode: InferenceMode.PREFER_ON_DEVICE,
       inCloudParams: { model: 'gemini-3.5-flash-lite' },
+      onDeviceParams: {
+        createOptions: {
+          expectedInputs: [{ type: 'text', languages: ['es', 'en'] }],
+          expectedOutputs: [{ type: 'text', languages: ['en'] }],
+        },
+      },
     });
     expect(mocks.addDoc).toHaveBeenCalledOnce();
     release({ id: 'later' });

@@ -22,7 +22,9 @@ import {
   UNKNOWN_ANSWER_EN,
   buildQaSystemPrompt,
   buildQaUserTurn,
+  deviceOutputNeedsTemplate,
   parseGuestModelAnswer,
+  showLowConfidenceLabel,
 } from '../features/qa/prompt';
 import {
   calendarUrl,
@@ -85,6 +87,7 @@ const COPY = {
     idkBody: 'No está en la información de la boda y no queremos inventarte una respuesta.',
     askCouple: 'Pregúntale a los novios',
     another: 'Hacer otra pregunta',
+    unsure: 'Respuesta poco segura',
     noSource: 'Sin fuente',
     source: 'Fuente',
     askTab: 'Preguntar',
@@ -144,6 +147,7 @@ const COPY = {
     idkBody: 'It is not in the wedding details, and we will not invent an answer.',
     askCouple: 'Pregúntale a los novios',
     another: 'Ask another question',
+    unsure: 'Unsure answer',
     noSource: 'No source',
     source: 'Source',
     askTab: 'Ask',
@@ -288,7 +292,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
           answer,
           route: result.route,
           unknown: answer.length === 0 || isUnknownAnswer(answer),
-          unsure: result.fallbackReason === 'offline_no_threshold',
+          unsure: showLowConfidenceLabel(parsed.confidence),
           offline: result.offline === true,
         },
       ]);
@@ -385,25 +389,69 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
     }
   }
 
-  function answerChip(topic: Topic) {
+  function pushTurn(turn: ChatTurn, readyTitle: string) {
+    setTurns((current) => [...current, turn]);
+    publish({ title: readyTitle });
+  }
+
+  function sheetChipTurn(info: WeddingInfo, topic: Topic, questionText: string, uiLang: UiLang): ChatTurn {
+    const answer = formatChipAnswer(info, topic, uiLang);
+    return {
+      question: questionText,
+      topic,
+      answer,
+      route: 'sheet',
+      unknown: answer.length === 0 || isUnknownAnswer(answer),
+      unsure: false,
+    };
+  }
+
+  async function answerChip(topic: Topic) {
     if (!sheet || pendingQuestion) return;
+    const info = sheet;
+    const uiLang = lang;
+    const readyTitle = copy.ready;
     const questionText = copy.questions[topic];
-    const answer = formatChipAnswer(sheet, topic, lang);
     setFailed(false);
     setActiveTopic(topic);
-    setTurns((current) => [
-      ...current,
-      {
-        question: questionText,
-        topic,
-        answer,
-        route: 'sheet',
-        unknown: answer.length === 0 || isUnknownAnswer(answer),
-        unsure: false,
-      },
-    ]);
-    publish({ title: copy.ready });
-    void logSheetDecision(answer.length, lang);
+    setPendingQuestion(questionText);
+    const useSheet = () => {
+      const turn = sheetChipTurn(info, topic, questionText, uiLang);
+      pushTurn(turn, readyTitle);
+      void logSheetDecision(turn.answer.length, uiLang);
+    };
+    try {
+      const result = await requestAnswer(buildQaUserTurn({ question: questionText, lang: uiLang, sheet: info }), {
+        feature: 'guest_question',
+        system: buildQaSystemPrompt(info, uiLang),
+        lang: uiLang,
+      });
+      const parsed = parseGuestModelAnswer(result.text);
+      if (parsed.confidence !== null) {
+        markLastPromptDetails({ confidence: parsed.confidence });
+      }
+      const answer = parsed.answer.trim();
+      if (result.offline === true || (result.route === 'device' && deviceOutputNeedsTemplate(answer, uiLang))) {
+        useSheet();
+        return;
+      }
+      pushTurn(
+        {
+          question: questionText,
+          topic,
+          answer,
+          route: result.route,
+          unknown: answer.length === 0 || isUnknownAnswer(answer),
+          unsure: showLowConfidenceLabel(parsed.confidence),
+          offline: false,
+        },
+        readyTitle,
+      );
+    } catch {
+      useSheet();
+    } finally {
+      setPendingQuestion(null);
+    }
   }
 
   const ceremony = sheet ? ceremonyItem(sheet) : null;
@@ -472,7 +520,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
               <div className="bubble-q">{turn.question}</div>
               {turn.unknown ? (
                 <div className="bubble-a bubble-idk">
-                  {turn.route !== 'sheet' && turn.unsure ? <p className="unsure-label">{UNSURE_LABEL}</p> : null}
+                  {turn.route !== 'sheet' && turn.unsure ? <p className="unsure-label">{copy.unsure}</p> : null}
                   <h2 className="display">{refusalPhrase(turn.answer) ?? UNKNOWN_ANSWER}</h2>
                   <p>{copy.idkBody}</p>
                   <div className="stack gap-2 idk-actions">
@@ -504,7 +552,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
                 </div>
               ) : (
                 <div className="bubble-a">
-                  {turn.route !== 'sheet' && turn.unsure ? <p className="unsure-label">{UNSURE_LABEL}</p> : null}
+                  {turn.route !== 'sheet' && turn.unsure ? <p className="unsure-label">{copy.unsure}</p> : null}
                   <p>{turn.answer}</p>
                   <div className="foot">
                     {turn.offline ? <OfflineBadge lang={lang} /> : <RouteBadge route={turn.route} lang={lang} />}
@@ -564,7 +612,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
               <RouteBadge route={songDraft.route} lang={lang} />
             ) : null}
             {songDraft.fallbackReason === 'offline_no_threshold' ? (
-              <p className="unsure-label">{UNSURE_LABEL}</p>
+              <p className="unsure-label">{copy.unsure}</p>
             ) : null}
             <label htmlFor="song-title">{copy.songTitleField}</label>
             <input
@@ -644,7 +692,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
               type="button"
               className="chip"
               aria-pressed={activeTopic === topic}
-              onClick={() => answerChip(topic)}
+              onClick={() => void answerChip(topic)}
             >
               <Icon name={TOPIC_ICON[topic]} size={18} />
               {copy.topics[topic]}

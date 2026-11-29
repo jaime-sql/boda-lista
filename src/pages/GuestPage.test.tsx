@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -113,7 +113,7 @@ describe('GuestPage', () => {
     expect(requestAnswer.mock.calls[0]?.[1]).toMatchObject({ lang: 'en' });
   });
 
-  it('labels an offline answer with no threshold', async () => {
+  it('does not show a low-confidence label when confidence is missing', async () => {
     const user = userEvent.setup();
     const requestAnswer = vi.fn(async () => ({
       text: 'La ceremonia es a las 16:00.',
@@ -135,14 +135,18 @@ describe('GuestPage', () => {
     await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
-    expect(await screen.findByText(UNSURE_LABEL)).toBeTruthy();
-    expect(UNSURE_LABEL).toBe('Respuesta poco segura');
+    expect(await screen.findByText('La ceremonia es a las 16:00.')).toBeTruthy();
+    expect(screen.queryByText('Respuesta poco segura')).toBeNull();
+    expect(screen.queryByText('Unsure answer')).toBeNull();
     expect(screen.getByText('En tu teléfono')).toBeTruthy();
+    expect(UNSURE_LABEL).toBe('Respuesta poco segura');
   });
 
-  it('answers every quick chip from the sheet and never calls the model client', async () => {
+  it('answers every quick chip from the sheet when the model cannot', async () => {
     const user = userEvent.setup();
-    const requestAnswer = vi.fn();
+    const requestAnswer = vi.fn(async () => {
+      throw new Error('firebase-config-missing');
+    });
     const ask = vi.spyOn(hybrid, 'ask');
     const logged = vi.spyOn(sheetLog, 'logSheetDecision');
     render(
@@ -159,7 +163,7 @@ describe('GuestPage', () => {
     for (const label of ['Horario', 'Lugar', 'Vestimenta', 'Parqueo', 'Regalos', 'Contactos']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
-    expect(screen.getAllByText('De la ficha de la boda').length).toBe(6);
+    await waitFor(() => expect(screen.getAllByText('De la ficha de la boda').length).toBe(6));
     expect(screen.queryByText('From the wedding info')).toBeNull();
     expect(screen.queryByText(UNSURE_LABEL)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'EN' }));
@@ -167,7 +171,8 @@ describe('GuestPage', () => {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
-    expect(requestAnswer).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Money envelopes are preferred./)).toBeTruthy();
+    expect(requestAnswer).toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
     expect(logged.mock.calls.slice(0, 6).map((call) => call[1])).toEqual(['es', 'es', 'es', 'es', 'es', 'es']);
     expect(logged.mock.calls.slice(6).map((call) => call[1])).toEqual(['en', 'en', 'en', 'en', 'en', 'en']);
