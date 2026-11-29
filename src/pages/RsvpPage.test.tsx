@@ -145,6 +145,10 @@ describe('RsvpPage', () => {
       screen.getByText("Write your reply like you'd text the couple: who's coming and any dietary needs."),
     ).toBeTruthy();
     expect(screen.getByLabelText('Invite code')).toHaveProperty('placeholder', 'e.g. GARCIA-24');
+    expect(screen.getByLabelText('Reply')).toHaveProperty(
+      'placeholder',
+      'e.g. Yes, three of us are coming. One is vegetarian.',
+    );
     await user.click(screen.getByRole('button', { name: /^ES$/ }));
     await user.type(screen.getByLabelText('Respuesta'), 'Si, vamos tres');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));

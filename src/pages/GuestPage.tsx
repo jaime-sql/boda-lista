@@ -14,7 +14,7 @@ import { useToast } from '../components/ToastProvider';
 import { resolveWeddingInfo } from '../data/loadWeddingInfo';
 import type { WeddingInfo } from '../data/types';
 import { markLastPromptDetails } from '../debug/sessionLog';
-import { guestFailureCopy, logGuestFailure } from '../lib/guestFailure';
+import { GUEST_FAILURE, OFFLINE_NO_MODEL, logGuestFailure } from '../lib/guestFailure';
 import { CHIP_TOPICS, formatChipAnswer, type ChipTopic } from '../features/qa/chips';
 import { detectQuestionLanguage } from '../features/qa/language';
 import {
@@ -239,7 +239,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
     } catch (caught) {
       logGuestFailure(caught);
       setFailed(true);
-      const failure = guestFailureCopy(lang, { online, deviceReady: device === 'available' || device === null });
+      const failure = !online && device !== 'available' ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang];
       publish({ title: failure.title, description: failure.body });
     } finally {
       setPendingQuestion(null);
@@ -304,7 +304,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
             {ceremony ? <br /> : null}
             {venueLine(sheet)}
           </p>
-          <div className="row gap-2 g-hero-actions">
+          <div className="row wrap gap-2 g-hero-actions">
             <a className="btn btn-secondary" href={calendarUrl(sheet, lang)} target="_blank" rel="noreferrer">
               <Icon name="cal" />
               {copy.calendar}
@@ -402,10 +402,8 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
         {failed ? (
           <div className="banner banner-danger" role="alert">
             <div>
-              <b>
-                {guestFailureCopy(lang, { online, deviceReady: device === 'available' || device === null }).title}.
-              </b>{' '}
-              {guestFailureCopy(lang, { online, deviceReady: device === 'available' || device === null }).body}
+              <b>{(!online && device !== 'available' ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang]).title}.</b>{' '}
+              {(!online && device !== 'available' ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang]).body}
             </div>
           </div>
         ) : null}

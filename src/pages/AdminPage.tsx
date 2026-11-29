@@ -314,7 +314,7 @@ export function AdminPage() {
         ) : null}
         {device !== 'loading' && device !== 'error' ? (
           <p>
-            {copy.device[device]} ({device})
+            {copy.device[device]}
           </p>
         ) : null}
       </section>

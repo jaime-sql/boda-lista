@@ -7,6 +7,7 @@ import { FEATURES } from './types';
 import { rememberPromptLog } from '../debug/sessionLog';
 import { getFirebaseApp } from '../firebase/client';
 import { writePromptLog } from '../firebase/logs';
+import { isOfflineNow } from '../lib/online';
 import { getSessionId } from '../lib/session';
 
 type ModelResponse = {
@@ -16,8 +17,48 @@ type ModelResponse = {
 
 type HybridModel = {
   initializeDeviceModel: (onProgress?: (value: number) => void) => Promise<void> | void;
-  generateContent: (prompt: string) => Promise<{ response: ModelResponse }>;
+  generateContent: (prompt: string, options?: { signal?: AbortSignal }) => Promise<{ response: ModelResponse }>;
 };
+
+export const AI_TIMEOUT_MS = 8000;
+
+export class AiTimeoutError extends Error {
+  readonly code = 'timeout';
+  constructor() {
+    super('timeout');
+    this.name = 'AiTimeoutError';
+  }
+}
+
+export class OfflineNoModelError extends Error {
+  readonly code = 'offline';
+  constructor() {
+    super('offline');
+    this.name = 'OfflineNoModelError';
+  }
+}
+
+export function isTerminalAskError(error: unknown): boolean {
+  return error instanceof AiTimeoutError || error instanceof OfflineNoModelError;
+}
+
+function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms = AI_TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new AiTimeoutError());
+    }, ms);
+  });
+  const guarded = work(controller.signal).catch((error: unknown) => {
+    if (controller.signal.aborted) return new Promise<T>(() => undefined);
+    throw error;
+  });
+  return Promise.race([guarded, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
 
 function isFeature(value: string): value is Feature {
   return (FEATURES as readonly string[]).includes(value);
@@ -91,12 +132,30 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   const sessionId = getSessionId();
   const cloudModel = cloudModelName();
   const thresholds = thresholdsFor(context.feature);
-  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  const online = !isOfflineNow();
+  const deviceStatus = await probeDeviceModel();
+  if (!online && deviceStatus !== 'available') {
+    await safeLog({
+      ts: new Date().toISOString(),
+      feature: context.feature,
+      route: 'device',
+      fallback_reason: 'no_model',
+      latency_ms: 0,
+      input_chars: inputChars,
+      output_chars: 0,
+      model: ON_DEVICE_MODEL_NAME,
+      confidence,
+      session_id: sessionId,
+      outcome: 'error',
+      error_code: 'offline',
+      ...loggedLang(context),
+      ...(context.feature === 'rsvp' ? { edited_by_guest: false } : {}),
+    });
+    throw new OfflineNoModelError();
+  }
   const app = getFirebaseApp();
   // firebase 13 removed VertexAIBackend. AgentPlatformBackend is that Vertex / Agent Platform API.
   const ai = getAI(app, { backend: new AgentPlatformBackend(vertexLocation()) });
-  const deviceStatusPromise = probeDeviceModel();
-  const deviceStatus = await deviceStatusPromise;
   let plan = planRoute({
     online,
     high: thresholds.high,
@@ -142,10 +201,9 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   }
 
   const started = performance.now();
-  const generation = model.generateContent(fullPrompt);
 
   try {
-    const result = await generation;
+    const result = await withTimeout((signal) => model.generateContent(fullPrompt, { signal }));
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
     const text = readText(result.response);
     let settled = planRoute({
@@ -196,7 +254,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
     const route = plan.route;
     const fallbackReason = plan.reason;
-    const errorCode = promptErrorCode(error);
+    const errorCode = error instanceof AiTimeoutError ? 'timeout' : promptErrorCode(error);
     await safeLog({
       ts: new Date().toISOString(),
       feature: context.feature,

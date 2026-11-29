@@ -14,7 +14,7 @@ import { saveRsvp, toSavedRsvp } from '../features/rsvp/save';
 import { extractSongs } from '../features/song/extract';
 import { saveSong, toSavedSong } from '../features/song/save';
 import { calendarUrl, dateLine, mapsUrl, partnerInitials, type UiLang } from '../features/qa/sheetView';
-import { GUEST_FAILURE, logGuestFailure } from '../lib/guestFailure';
+import { GUEST_FAILURE, OFFLINE_NO_MODEL, logGuestFailure } from '../lib/guestFailure';
 import { useUiLang } from '../lib/uiLang';
 import { useOnline } from '../lib/useOnline';
 
@@ -41,6 +41,7 @@ const COPY = {
     title: 'Tu invitación',
     hint: 'Escribe tu respuesta como se la mandarías a los novios: quiénes van y si alguien tiene alguna restricción.',
     codePlaceholder: 'Ej. GARCIA-24',
+    messagePlaceholder: 'Ej. Sí, vamos tres. Uno vegetariano.',
     deadline: (month: string) => `Confirma antes del 1 de ${month}`,
     message: 'Respuesta',
     code: 'Código de invitación',
@@ -94,6 +95,7 @@ const COPY = {
     title: 'Your invitation',
     hint: "Write your reply like you'd text the couple: who's coming and any dietary needs.",
     codePlaceholder: 'e.g. GARCIA-24',
+    messagePlaceholder: 'e.g. Yes, three of us are coming. One is vegetarian.',
     deadline: (month: string) => `Confirm before 1 ${month}`,
     message: 'Reply',
     code: 'Invite code',
@@ -381,7 +383,8 @@ function RsvpScreen() {
         {failed ? (
           <div className="banner banner-danger" role="alert">
             <div>
-              <b>{GUEST_FAILURE[lang].title}.</b> {GUEST_FAILURE[lang].body}
+              <b>{(!online ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang]).title}.</b>{' '}
+              {(!online ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang]).body}
             </div>
           </div>
         ) : null}
@@ -413,6 +416,7 @@ function RsvpScreen() {
                 id="rsvp-message"
                 className="input paste"
                 value={message}
+                placeholder={copy.messagePlaceholder}
                 onChange={(event) => setMessage(event.target.value)}
               />
             </section>

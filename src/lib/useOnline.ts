@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
+import { isOfflineNow } from './online';
 
 export function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
+  const [online, setOnline] = useState(() => !isOfflineNow());
 
   useEffect(() => {
-    const markOnline = () => setOnline(true);
-    const markOffline = () => setOnline(false);
-    window.addEventListener('online', markOnline);
-    window.addEventListener('offline', markOffline);
+    const sync = () => setOnline(!isOfflineNow());
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
     return () => {
-      window.removeEventListener('online', markOnline);
-      window.removeEventListener('offline', markOffline);
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
     };
   }, []);
 

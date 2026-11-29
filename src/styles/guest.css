@@ -50,12 +50,15 @@
 
 .g-hero-actions {
   margin-top: var(--space-4);
+  flex-wrap: wrap;
 }
 
 .g-hero-actions .btn {
   padding: 0 var(--space-4);
   font-size: var(--text-sm);
-  flex: 1;
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .g-main {

@@ -43,7 +43,7 @@ vi.mock('../firebase/client', () => ({
 }));
 
 import { AgentPlatformBackend, getGenerativeModel, InferenceMode } from 'firebase/ai';
-import { ask, promptErrorCode, vertexLocation } from './hybrid';
+import { AI_TIMEOUT_MS, AiTimeoutError, OfflineNoModelError, ask, promptErrorCode, vertexLocation } from './hybrid';
 
 const PROMPT = 'SECRET_PROMPT_TEXT';
 const ANSWER = 'SECRET_ANSWER_TEXT';
@@ -205,6 +205,41 @@ describe('ask', () => {
     expect(payload.outcome).toBe('error');
     expect(payload).not.toHaveProperty('error_code');
     expect(JSON.stringify(payload)).not.toContain(PROMPT);
+  });
+
+  it('does not call the model when offline and Nano is unavailable', async () => {
+    setOnline(false);
+    setDevice(null);
+    await expect(ask('hola', { feature: 'guest_question', lang: 'en' })).rejects.toBeInstanceOf(OfflineNoModelError);
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+    expect(mocks.getGenerativeModel).not.toHaveBeenCalled();
+    expect(mocks.addDoc.mock.calls.at(-1)?.[1]).toMatchObject({
+      outcome: 'error',
+      error_code: 'offline',
+      output_chars: 0,
+    });
+  });
+
+  it('stops a slow model call at the timeout and logs one error', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.generateContent.mockImplementation(() => new Promise(() => undefined));
+      const pending = ask(PROMPT, { feature: 'guest_question', lang: 'en' });
+      const captured = pending.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(AI_TIMEOUT_MS);
+      await expect(captured).resolves.toBeInstanceOf(AiTimeoutError);
+      expect(mocks.generateContent).toHaveBeenCalledOnce();
+      expect(mocks.addDoc.mock.calls.at(-1)?.[1]).toMatchObject({
+        outcome: 'error',
+        error_code: 'timeout',
+        output_chars: 0,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reuses one session id', async () => {

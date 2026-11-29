@@ -1,5 +1,5 @@
 import type { AskResult } from '../../ai/types';
-import { ask } from '../../ai/hybrid';
+import { ask, isTerminalAskError } from '../../ai/hybrid';
 import { markLastPromptDetails } from '../../debug/sessionLog';
 import { buildSongBatchUserPrompt, buildSongUserPrompt, SONG_BATCH_SYSTEM, SONG_SYSTEM } from './prompt';
 import {
@@ -137,7 +137,8 @@ export async function extractSongs(
     for (const item of pending) {
       try {
         resolved.set(item.index, await extractSong(item.text, lang, askImpl));
-      } catch {
+      } catch (error) {
+        if (isTerminalAskError(error)) throw error;
         resolved.set(item.index, {
           extraction: null,
           result: localResult(item.text),
@@ -170,7 +171,8 @@ async function tryBatch(
       retried: false,
       deterministic: false,
     }));
-  } catch {
+  } catch (error) {
+    if (isTerminalAskError(error)) throw error;
     return null;
   }
 }
