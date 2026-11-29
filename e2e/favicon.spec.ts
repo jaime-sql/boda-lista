@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 const iconFiles = [
+  'favicon.ico',
   'favicon.svg',
   'favicon-16.png',
   'favicon-32.png',
@@ -41,7 +42,13 @@ test('built index.html references /favicon.svg and the icon files are in the bui
   expect(manifestResponse.headers()['content-type'] ?? '').toContain('application/manifest+json');
   const manifest = (await manifestResponse.json()) as { icons: { src: string; purpose: string }[] };
   expect(manifest.icons).toEqual([
-    expect.objectContaining({ src: '/icon-192.png', purpose: 'any maskable' }),
-    expect.objectContaining({ src: '/icon-512.png', purpose: 'any maskable' }),
+    expect.objectContaining({ src: '/icon-192.png', sizes: '192x192', purpose: 'any' }),
+    expect.objectContaining({ src: '/icon-192.png', sizes: '192x192', purpose: 'maskable' }),
+    expect.objectContaining({ src: '/icon-512.png', sizes: '512x512', purpose: 'any' }),
+    expect.objectContaining({ src: '/icon-512.png', sizes: '512x512', purpose: 'maskable' }),
   ]);
+
+  const ico = await request.get('/favicon.ico');
+  expect(ico.status()).toBe(200);
+  expect(ico.headers()['content-type'] ?? '').toContain('image/x-icon');
 });

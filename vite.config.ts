@@ -12,6 +12,7 @@ export default defineConfig({
       injectRegister: 'auto',
       manifest: false,
       includeAssets: [
+        'favicon.ico',
         'favicon.svg',
         'favicon-16.png',
         'favicon-32.png',
@@ -28,6 +29,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2,json,webmanifest}'],
         globIgnores: [
           '**/version.json',
+          'favicon.ico',
           'favicon.svg',
           'favicon-16.png',
           'favicon-32.png',
