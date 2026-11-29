@@ -11,6 +11,7 @@ import {
   type CloudReason,
   type Rollup,
   type RollupCell,
+  type RollupWindow,
 } from './rollup';
 import '../../styles/analytics.css';
 
@@ -42,6 +43,14 @@ export function formatPercent(value: number): string {
 
 export function formatLatency(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+export function formatErrorCount(view: RollupWindow): string {
+  const parts = (['es', 'en', 'unknown'] as const)
+    .filter((key) => (view.by_lang[key].errors ?? 0) > 0)
+    .map((key) => `${key} ${view.by_lang[key].errors}`);
+  const byLang = parts.length > 0 ? ` · ${parts.join(' · ')}` : '';
+  return `Errores / Errors: ${view.total.errors ?? 0}${byLang}`;
 }
 
 export function formatSvTime(iso: string): string {
@@ -217,6 +226,7 @@ export function AnalyticsPanel({ signedIn, online, reload, onRetry }: Props) {
               <LatencyLine cell={view.total} />
             </div>
           </div>
+          <p className="muted sm">{formatErrorCount(view)}</p>
 
           <div className="card pad stack gap-3">
             <h3 className="an-subtitle">Por función</h3>

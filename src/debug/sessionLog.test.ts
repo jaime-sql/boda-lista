@@ -43,4 +43,29 @@ describe('local prompt log', () => {
     expect(JSON.stringify(stored)).not.toContain('SECRET_ANSWER');
     expect(JSON.stringify(stored)).not.toContain('Invitado Real');
   });
+
+  it('keeps a short error code and drops an error message', () => {
+    rememberPromptLog('doc-err', {
+      ...entry,
+      outcome: 'error',
+      output_chars: 0,
+      error_code: '429',
+    });
+    expect(getLastPromptLog()).toMatchObject({ outcome: 'error', error_code: '429' });
+
+    sessionStorage.setItem(
+      'boda-lista.last-prompt-log',
+      JSON.stringify({
+        ...entry,
+        id: 'doc-leak',
+        outcome: 'error',
+        error_code: 'the guest asked about the venue',
+      }),
+    );
+    reloadLastPromptLog();
+    const stored = getLastPromptLog();
+    expect(stored?.outcome).toBe('error');
+    expect(stored?.error_code).toBeUndefined();
+    expect(JSON.stringify(stored)).not.toContain('venue');
+  });
 });

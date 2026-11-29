@@ -57,6 +57,7 @@ jobs:
           VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
           VITE_APPCHECK_SITE_KEY: ${{ secrets.VITE_APPCHECK_SITE_KEY }}
           VITE_GEMINI_CLOUD_MODEL: ${{ secrets.VITE_GEMINI_CLOUD_MODEL }}
+          VITE_VERTEX_LOCATION: ${{ secrets.VITE_VERTEX_LOCATION }}
           VITE_ENABLE_DEBUG: 'true'
         run: |
           set -euo pipefail

@@ -42,7 +42,9 @@ function isValidPromptLog(data) {
       'confidence',
       'session_id',
       'lang',
-      'edited_by_guest'
+      'edited_by_guest',
+      'outcome',
+      'error_code'
     ])
     && (!data.keys().hasAny(['edited_by_guest']) || data.edited_by_guest is bool)
     && data.ts is string
@@ -73,6 +75,17 @@ function isValidPromptLog(data) {
     )
     && (data.confidence == null || data.confidence is number)
     && (!data.keys().hasAny(['lang']) || data.lang in ['es', 'en'])
+    && (!data.keys().hasAny(['outcome']) || data.outcome in ['ok', 'error'])
+    && (
+      !data.keys().hasAny(['error_code'])
+      || (
+        data.outcome == 'error'
+        && data.error_code is string
+        && data.error_code.size() >= 1
+        && data.error_code.size() <= 32
+        && data.error_code.matches('^[A-Za-z0-9_.:-]+$')
+      )
+    )
     && data.session_id is string
     && data.session_id.size() >= 8
     && data.session_id.size() <= 80;

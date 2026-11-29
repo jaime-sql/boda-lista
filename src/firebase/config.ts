@@ -22,6 +22,7 @@ export interface FirebaseEnv {
   VITE_APPCHECK_DEBUG_TOKEN?: string;
   VITE_USE_EMULATORS?: string;
   VITE_GEMINI_CLOUD_MODEL?: string;
+  VITE_VERTEX_LOCATION?: string;
   VITE_ENABLE_DEBUG?: string;
 }
 

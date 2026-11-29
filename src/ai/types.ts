@@ -24,6 +24,10 @@ export interface PromptLog {
   lang?: 'es' | 'en';
   edited_by_guest?: boolean;
   source?: 'live' | 'loadtest' | 'eval';
+  /** Present on new writes. Missing on rows logged before the error flag existed. */
+  outcome?: 'ok' | 'error';
+  /** Short status or SDK code on error rows. Never an error message or guest text. */
+  error_code?: string;
 }
 
 export interface AskContext {

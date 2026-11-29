@@ -1,4 +1,4 @@
-import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from 'firebase/ai';
+import { AgentPlatformBackend, getAI, getGenerativeModel, InferenceMode } from 'firebase/ai';
 import { probeDeviceModel } from './device';
 import { classifyFallback, cloudModelName, normalizeConfidence, ON_DEVICE_MODEL_NAME, planRoute } from './fallback';
 import { thresholdsFor } from '../config/confidence';
@@ -39,6 +39,38 @@ function loggedLang(context: AskContext): { lang: 'es' | 'en' } | Record<string,
   return {};
 }
 
+/** `evals/vertex_gemini.py` only allows this location, and gemini-3.5-flash-lite is served there. */
+export const DEFAULT_VERTEX_LOCATION = 'global';
+
+const ERROR_CODE = /^[A-Za-z0-9_.:-]{1,32}$/;
+
+export function vertexLocation(raw: string | undefined = import.meta.env.VITE_VERTEX_LOCATION): string {
+  const trimmed = raw?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : DEFAULT_VERTEX_LOCATION;
+}
+
+/** Status or SDK code only. Error messages are skipped because they can echo guest text. */
+export function promptErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const record = error as {
+    status?: unknown;
+    code?: unknown;
+    customErrorData?: { status?: unknown };
+  };
+  const candidates = [record.customErrorData?.status, record.status, record.code];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599) {
+      return String(candidate);
+    }
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim();
+    if (ERROR_CODE.test(trimmed)) return trimmed;
+    const tail = trimmed.slice(trimmed.lastIndexOf('/') + 1);
+    if (tail !== trimmed && ERROR_CODE.test(tail)) return tail;
+  }
+  return undefined;
+}
+
 async function safeLog(entry: PromptLog): Promise<void> {
   try {
     const id = await writePromptLog(entry);
@@ -61,7 +93,8 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   const thresholds = thresholdsFor(context.feature);
   const online = typeof navigator === 'undefined' || navigator.onLine !== false;
   const app = getFirebaseApp();
-  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  // firebase 13 removed VertexAIBackend. AgentPlatformBackend is that Vertex / Agent Platform API.
+  const ai = getAI(app, { backend: new AgentPlatformBackend(vertexLocation()) });
   const deviceStatusPromise = probeDeviceModel();
   const deviceStatus = await deviceStatusPromise;
   let plan = planRoute({
@@ -146,6 +179,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
       model: modelName,
       confidence,
       session_id: sessionId,
+      outcome: 'ok',
       ...loggedLang(context),
       ...(context.feature === 'rsvp' ? { edited_by_guest: false } : {}),
     });
@@ -162,6 +196,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
     const route = plan.route;
     const fallbackReason = plan.reason;
+    const errorCode = promptErrorCode(error);
     await safeLog({
       ts: new Date().toISOString(),
       feature: context.feature,
@@ -173,6 +208,8 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
       model: route === 'device' ? ON_DEVICE_MODEL_NAME : cloudModel,
       confidence,
       session_id: sessionId,
+      outcome: 'error',
+      ...(errorCode ? { error_code: errorCode } : {}),
       ...loggedLang(context),
       ...(context.feature === 'rsvp' ? { edited_by_guest: false } : {}),
     });

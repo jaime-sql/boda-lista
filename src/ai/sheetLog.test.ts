@@ -20,7 +20,12 @@ vi.mock('../firebase/logs', () => ({
 vi.mock('firebase/ai', () => ({
   getAI: vi.fn(),
   getGenerativeModel: mocks.getGenerativeModel,
-  GoogleAIBackend: class GoogleAIBackend {},
+  AgentPlatformBackend: class AgentPlatformBackend {
+    readonly location: string;
+    constructor(location = 'global') {
+      this.location = location;
+    }
+  },
   InferenceMode: { ONLY_IN_CLOUD: 'only_in_cloud' },
 }));
 
@@ -68,6 +73,7 @@ describe('sheet decision log', () => {
       'lang',
       'latency_ms',
       'model',
+      'outcome',
       'output_chars',
       'route',
       'session_id',
@@ -83,6 +89,7 @@ describe('sheet decision log', () => {
       confidence: null,
       latency_ms: 0,
       lang: 'en',
+      outcome: 'ok',
     });
     expect(JSON.stringify(entry)).toContain('"model":null');
     expect(JSON.stringify(entry)).not.toContain('"none"');
@@ -104,5 +111,7 @@ describe('sheet decision log', () => {
     expect(rules).toContain("data.route in ['device', 'cloud', 'sheet']");
     expect(rules).toContain("data.route == 'sheet' && data.model == null");
     expect(rules).toContain("!data.keys().hasAny(['lang']) || data.lang in ['es', 'en']");
+    expect(rules).toContain("!data.keys().hasAny(['outcome']) || data.outcome in ['ok', 'error']");
+    expect(rules).toContain('error_code');
   });
 });

@@ -22,6 +22,8 @@ export interface RollupCell {
   model_mix: Record<string, number>;
   offline_no_threshold: number;
   sheet_answers: number;
+  /** Failed calls. Kept out of every other count in this cell. */
+  errors: number;
 }
 
 export interface LangCell {
@@ -30,6 +32,7 @@ export interface LangCell {
   latency_p50_ms: number | null;
   latency_p95_ms: number | null;
   sheet_answers: number;
+  errors: number;
 }
 
 export type LangKey = 'es' | 'en' | 'unknown';
@@ -71,9 +74,21 @@ function isCountedAi(log: PromptLog): boolean {
   return log.route !== 'sheet' && log.fallback_reason !== 'offline_no_threshold';
 }
 
+/**
+ * A row is an error when it says so, or when it predates `outcome` and returned nothing.
+ * An explicit `ok` with `output_chars === 0` is an empty answer, not a failure.
+ */
+export function isPromptError(log: Pick<PromptLog, 'outcome' | 'output_chars'>): boolean {
+  if (log.outcome === 'error') return true;
+  if (log.outcome === 'ok') return false;
+  return log.output_chars === 0;
+}
+
 function buildCell(rows: PromptLog[], minSample: number): RollupCell {
-  const sheet = rows.filter((row) => row.route === 'sheet');
-  const ai = rows.filter((row) => row.route !== 'sheet');
+  const errors = rows.filter(isPromptError);
+  const ok = rows.filter((row) => !isPromptError(row));
+  const sheet = ok.filter((row) => row.route === 'sheet');
+  const ai = ok.filter((row) => row.route !== 'sheet');
   const counted = ai.filter(isCountedAi);
   const device = counted.filter((row) => row.route === 'device');
   const cloud = counted.filter((row) => row.route === 'cloud');
@@ -116,6 +131,7 @@ function buildCell(rows: PromptLog[], minSample: number): RollupCell {
     model_mix: modelMix,
     offline_no_threshold: ai.filter((row) => row.fallback_reason === 'offline_no_threshold').length,
     sheet_answers: sheet.length,
+    errors: errors.length,
   };
 }
 
@@ -124,7 +140,9 @@ function langKey(log: PromptLog): LangKey {
 }
 
 function buildLangCell(rows: PromptLog[], minSample: number): LangCell {
-  const counted = rows.filter(isCountedAi);
+  const errors = rows.filter(isPromptError);
+  const ok = rows.filter((row) => !isPromptError(row));
+  const counted = ok.filter(isCountedAi);
   const device = counted.filter((row) => row.route === 'device').length;
   const latencies = counted.map((row) => row.latency_ms);
   const enough = counted.length >= minSample;
@@ -133,7 +151,8 @@ function buildLangCell(rows: PromptLog[], minSample: number): LangCell {
     device_share: enough ? device / counted.length : null,
     latency_p50_ms: enough ? percentile(latencies, 50) : null,
     latency_p95_ms: enough ? percentile(latencies, 95) : null,
-    sheet_answers: rows.filter((row) => row.route === 'sheet').length,
+    sheet_answers: ok.filter((row) => row.route === 'sheet').length,
+    errors: errors.length,
   };
 }
 
