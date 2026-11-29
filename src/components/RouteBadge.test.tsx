@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RouteBadge } from './RouteBadge';
 
 describe('RouteBadge', () => {
-  it('names the real route in Spanish', () => {
+  it('names the real route in Spanish when no locale is passed', () => {
     expect(renderToStaticMarkup(<RouteBadge route="device" />)).toContain('En tu teléfono');
     expect(renderToStaticMarkup(<RouteBadge route="cloud" />)).toContain('En la nube');
     const sheet = renderToStaticMarkup(<RouteBadge route="sheet" />);

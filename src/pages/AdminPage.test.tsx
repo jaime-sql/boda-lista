@@ -81,6 +81,8 @@ describe('AdminPage DJ playlist', () => {
         ambiguous: false,
         raw_text: 'Besame mucho',
         ts: '2026-11-25T10:02:00.000Z',
+        dedicated_to: 'Karla',
+        dedication_message: 'she just got engaged',
       },
       {
         household_id: 'FAM4',
@@ -105,6 +107,8 @@ describe('AdminPage DJ playlist', () => {
       </ToastProvider>,
     );
 
+    expect(await screen.findByRole('heading', { name: 'DJ playlist' })).toBeTruthy();
+    expect(screen.getByText('For Karla')).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: /^ES$/ }));
     expect(await screen.findByRole('heading', { name: 'Lista para el DJ' })).toBeTruthy();
     expect(await screen.findByText('2 canciones únicas de 4 pedidos · 1 por revisar')).toBeTruthy();
@@ -116,9 +120,16 @@ describe('AdminPage DJ playlist', () => {
 
     expect(screen.getByText('Bésame mucho')).toBeTruthy();
     expect(screen.getByText('Vivir Mi Vida')).toBeTruthy();
+    expect(screen.getByText('Para Karla')).toBeTruthy();
+    expect(screen.getByText(/she just got engaged/)).toBeTruthy();
     expect(screen.getByText('×2')).toBeTruthy();
     expect(screen.getByText('“la nueva de Shakira”')).toBeTruthy();
     expect(screen.getByText('Revisar')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Dedicatorias' }));
+    expect(screen.queryByText('Vivir Mi Vida')).toBeNull();
+    expect(screen.getByText('Bésame mucho')).toBeTruthy();
+    expect(screen.getByText('Para Karla')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Descargar CSV' }));
     expect(createUrlSpy).toHaveBeenCalledOnce();

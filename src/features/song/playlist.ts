@@ -3,6 +3,11 @@ import type { SavedSong } from './save';
 
 export type EnergyBucket = SongEnergy | 'none';
 
+export interface TrackDedication {
+  dedicatedTo: string | null;
+  message: string | null;
+}
+
 export interface PlaylistTrack {
   key: string;
   title: string;
@@ -11,6 +16,7 @@ export interface PlaylistTrack {
   requests: number;
   households: string[];
   rawTexts: string[];
+  dedications: TrackDedication[];
 }
 
 export interface PlaylistGroup {
@@ -108,6 +114,17 @@ function resolveEnergy(energies: Array<SongEnergy | null>): SongEnergy | null {
   return best;
 }
 
+function readDedication(song: SavedSong): TrackDedication | null {
+  const dedicatedTo = song.dedicated_to?.trim() || null;
+  const message = song.dedication_message?.trim() || null;
+  if (!dedicatedTo && !message) return null;
+  return { dedicatedTo, message };
+}
+
+function sameDedication(left: TrackDedication, right: TrackDedication): boolean {
+  return left.dedicatedTo === right.dedicatedTo && left.message === right.message;
+}
+
 type Accumulator = {
   key: string;
   titles: string[];
@@ -116,6 +133,7 @@ type Accumulator = {
   requests: number;
   households: string[];
   rawTexts: string[];
+  dedications: TrackDedication[];
 };
 
 /** Deduplicates clear song requests and orders the playlist from slow to dance. */
@@ -163,6 +181,7 @@ export function buildDjPlaylist(songs: readonly SavedSong[]): DjPlaylist {
         requests: 0,
         households: [],
         rawTexts: [],
+        dedications: [],
       };
       buckets.set(key, acc);
     }
@@ -177,6 +196,10 @@ export function buildDjPlaylist(songs: readonly SavedSong[]): DjPlaylist {
     if (raw && !acc.rawTexts.includes(raw)) {
       acc.rawTexts.push(raw);
     }
+    const dedication = readDedication(song);
+    if (dedication && !acc.dedications.some((item) => sameDedication(item, dedication))) {
+      acc.dedications.push(dedication);
+    }
   }
 
   const tracks: PlaylistTrack[] = [...buckets.values()].map((acc) => ({
@@ -187,6 +210,7 @@ export function buildDjPlaylist(songs: readonly SavedSong[]): DjPlaylist {
     requests: acc.requests,
     households: acc.households,
     rawTexts: acc.rawTexts,
+    dedications: acc.dedications,
   }));
 
   const groups: PlaylistGroup[] = [];
@@ -222,6 +246,39 @@ export function buildDjPlaylist(songs: readonly SavedSong[]): DjPlaylist {
   };
 }
 
+/** Keeps songs that have someone to name or a message to read aloud. */
+export function onlyDedications(playlist: DjPlaylist): DjPlaylist {
+  const groups = playlist.groups
+    .map((group) => ({
+      ...group,
+      tracks: group.tracks.filter((track) => track.dedications.length > 0),
+    }))
+    .filter((group) => group.tracks.length > 0);
+  const tracks = groups.flatMap((group) => group.tracks);
+  const ambiguous = playlist.ambiguous.filter((song) => readDedication(song) !== null);
+  return {
+    tracks,
+    groups,
+    ambiguous,
+    totalRequests: tracks.reduce((sum, track) => sum + track.requests, 0) + ambiguous.length,
+    clearRequests: tracks.reduce((sum, track) => sum + track.requests, 0),
+    uniqueCount: tracks.length,
+  };
+}
+
+function dedicationCells(items: readonly TrackDedication[]): { dedicatedTo: string; message: string } {
+  return {
+    dedicatedTo: items
+      .map((item) => item.dedicatedTo ?? '')
+      .filter((value) => value.length > 0)
+      .join(';'),
+    message: items
+      .map((item) => item.message ?? '')
+      .filter((value) => value.length > 0)
+      .join(' | '),
+  };
+}
+
 function escapeCsvCell(value: string | number): string {
   let text = String(value);
   if (/^[=+\-@\t\r]/.test(text)) {
@@ -235,11 +292,23 @@ function escapeCsvCell(value: string | number): string {
 
 /** Formats the ordered DJ playlist and ambiguous items as RFC-4180 CSV. */
 export function playlistToCsv(playlist: DjPlaylist): string {
-  const header = ['orden', 'energia', 'titulo', 'artista', 'pedidos', 'hogares', 'estado', 'texto_original'];
+  const header = [
+    'orden',
+    'energia',
+    'titulo',
+    'artista',
+    'pedidos',
+    'hogares',
+    'estado',
+    'texto_original',
+    'dedicated_to',
+    'dedication_message',
+  ];
   const rows: string[] = [header.join(',')];
 
   playlist.tracks.forEach((track, index) => {
     const bucket = energyBucket(track.energy);
+    const dedication = dedicationCells(track.dedications);
     rows.push(
       [
         index + 1,
@@ -250,6 +319,8 @@ export function playlistToCsv(playlist: DjPlaylist): string {
         track.households.join(';'),
         'lista',
         track.rawTexts.join(' | '),
+        dedication.dedicatedTo,
+        dedication.message,
       ]
         .map(escapeCsvCell)
         .join(','),
@@ -268,6 +339,8 @@ export function playlistToCsv(playlist: DjPlaylist): string {
         item.household_id,
         'revisar',
         item.raw_text,
+        item.dedicated_to?.trim() ?? '',
+        item.dedication_message?.trim() ?? '',
       ]
         .map(escapeCsvCell)
         .join(','),

@@ -136,6 +136,21 @@
   font-weight: var(--weight-semibold);
 }
 
+.song-dedication {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.song-dedication legend {
+  font-weight: var(--weight-semibold);
+  padding: 0 var(--space-2);
+}
+
 .r-songs-actions {
   display: flex;
   flex-direction: column;

@@ -96,6 +96,8 @@ test('online reply confirms, adds songs, and reaches success', async ({ page }) 
 
   await expect(page.getByRole('heading', { name: 'Canciones para el DJ' })).toBeVisible();
   await page.getByLabel('Canción 1').fill('Vivir mi vida de Marc Anthony');
+  await page.locator('#dedication-for-0').fill('Karla');
+  await page.locator('#dedication-message-0').fill('Se acaba de comprometer');
   await page.getByLabel('Canción 3').fill('la de Marc Anthony');
   await page.screenshot({ path: 'docs/screenshots/rsvp-songs-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Enviar respuesta' }).click();
@@ -103,6 +105,8 @@ test('online reply confirms, adds songs, and reaches success', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Gracias por confirmar' })).toBeVisible();
   await expect(page.getByText('Hacienda El Sauce')).toBeVisible();
   await expect(page.getByText('Vivir Mi Vida · Marc Anthony')).toBeVisible();
+  await expect(page.getByText(/¿Para quién\? Karla/)).toBeVisible();
+  await expect(page.getByText(/Se acaba de comprometer/)).toBeVisible();
   await expect(page.getByText('“la de Marc Anthony” (Revisar)')).toBeVisible();
   await page.screenshot({ path: 'docs/screenshots/rsvp-success-mobile.png', fullPage: true });
 });
