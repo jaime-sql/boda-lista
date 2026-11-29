@@ -17,10 +17,24 @@ const SHEET_LABEL = {
   en: 'From the wedding info',
 } as const;
 
+const OFFLINE_LABEL = {
+  es: 'Sin conexión',
+  en: 'Offline',
+} as const;
+
 type RouteBadgeProps = {
   route: Route;
   lang?: 'es' | 'en';
 };
+
+export function OfflineBadge({ lang = 'es' }: { lang?: 'es' | 'en' }) {
+  return (
+    <span className="badge badge-offline" role="status">
+      <Icon name="wifioff" size={18} />
+      {OFFLINE_LABEL[lang]}
+    </span>
+  );
+}
 
 export function RouteBadge({ route, lang = 'es' }: RouteBadgeProps) {
   const copy =

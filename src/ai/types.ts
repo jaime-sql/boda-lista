@@ -46,4 +46,6 @@ export interface AskResult {
   inputChars: number;
   outputChars: number;
   model: string;
+  /** Set when the text is the offline fallback and no model ran. */
+  offline?: boolean;
 }

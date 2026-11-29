@@ -6,7 +6,7 @@ import { thresholdsFor } from '../config/confidence';
 import type { AskContext, AskResult, Feature, PromptLog } from './types';
 import { FEATURES } from './types';
 import { rememberPromptLog } from '../debug/sessionLog';
-import { getFirebaseApp } from '../firebase/client';
+import { getFirebaseApp, getOnDeviceFirebaseApp } from '../firebase/client';
 import { writePromptLog } from '../firebase/logs';
 import { clearOfflineLatch, isOfflineNow, latchOffline } from '../lib/online';
 import { getSessionId } from '../lib/session';
@@ -115,6 +115,10 @@ export function promptErrorCode(error: unknown): string | undefined {
 }
 
 function safeLog(entry: PromptLog): void {
+  if (isOfflineNow()) {
+    rememberPromptLog(`local-${entry.ts}`, entry);
+    return;
+  }
   void writePromptLog(entry)
     .then((id) => {
       rememberPromptLog(id, entry);
@@ -126,38 +130,71 @@ function safeLog(entry: PromptLog): void {
 
 const PROBE_TIMEOUT_MS = 1000;
 let cachedProbe: DeviceAvailability | null = null;
+let probeInflight: Promise<DeviceAvailability> | null = null;
 
 export function clearProbeCache(): void {
   cachedProbe = null;
+  probeInflight = null;
 }
 
 function probeWithCap(): Promise<DeviceAvailability> {
   if (cachedProbe) return Promise.resolve(cachedProbe);
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve('unavailable'), PROBE_TIMEOUT_MS);
+  if (probeInflight) return probeInflight;
+  probeInflight = new Promise((resolve) => {
+    let settled = false;
+    const finish = (status: DeviceAvailability) => {
+      cachedProbe = status;
+      if (settled) return;
+      settled = true;
+      resolve(status);
+    };
+    const timer = setTimeout(() => finish('unavailable'), PROBE_TIMEOUT_MS);
     void probeDeviceModel()
       .then((status) => {
         clearTimeout(timer);
-        cachedProbe = status;
-        resolve(status);
+        finish(status);
       })
       .catch(() => {
         clearTimeout(timer);
-        cachedProbe = 'unavailable';
-        resolve('unavailable');
+        finish('unavailable');
+      })
+      .finally(() => {
+        probeInflight = null;
       });
   });
+  return probeInflight;
 }
 
-function isNetworkFailure(error: unknown): boolean {
-  const message = error instanceof Error ? `${error.name} ${error.message}` : '';
-  if (error instanceof TypeError && /failed to fetch/i.test(error.message)) return true;
-  if (/ERR_INTERNET_DISCONNECTED|fetch-error|network/i.test(message)) return true;
-  if (error && typeof error === 'object') {
-    const code = String((error as { code?: unknown }).code ?? '');
-    if (/fetch-error|network/i.test(code)) return true;
-  }
-  return false;
+function errorText(error: unknown): string {
+  if (error instanceof Error) return `${error.name} ${error.message}`;
+  return '';
+}
+
+function statusCode(error: unknown): number | null {
+  const parsed = promptErrorCode(error);
+  if (parsed && /^[1-5]\d\d$/.test(parsed)) return Number(parsed);
+  return null;
+}
+
+/** App Check and other client errors are not a dead network. */
+export function isClientHttpError(error: unknown): boolean {
+  const status = statusCode(error);
+  if (status !== null && status >= 400 && status < 500) return true;
+  const code = error && typeof error === 'object' ? String((error as { code?: unknown }).code ?? '') : '';
+  return /permission-denied|unauthenticated|invalid-argument|failed-precondition|resource-exhausted|not-found|already-exists|out-of-range|unimplemented/i.test(
+    code,
+  );
+}
+
+export function shouldLatchOffline(error: unknown): boolean {
+  if (isClientHttpError(error)) return false;
+  if (error instanceof AiTimeoutError) return true;
+  if (error instanceof Error && error.name === 'AbortError') return true;
+  if (error instanceof TypeError && /fetch/i.test(error.message)) return true;
+  const message = errorText(error);
+  if (/failed to fetch|ERR_INTERNET_DISCONNECTED|fetch-error/i.test(message)) return true;
+  const code = error && typeof error === 'object' ? String((error as { code?: unknown }).code ?? '') : '';
+  return code === 'unavailable';
 }
 
 function offlineResult(context: AskContext, inputChars: number, latencyMs: number): AskResult {
@@ -170,6 +207,7 @@ function offlineResult(context: AskContext, inputChars: number, latencyMs: numbe
     inputChars,
     outputChars: text.length,
     model: ON_DEVICE_MODEL_NAME,
+    offline: true,
   };
 }
 
@@ -178,9 +216,81 @@ function offlineMessage(lang: 'es' | 'en' | undefined): string {
   return `${copy.title}. ${copy.body}`;
 }
 
+async function answerOnDevice(prompt: string, context: AskContext): Promise<AskResult> {
+  const fullPrompt = composePrompt(prompt, context.system);
+  const inputChars = fullPrompt.length;
+  const confidence = normalizeConfidence(context.confidence);
+  const sessionId = getSessionId();
+  const thresholds = thresholdsFor(context.feature);
+  const started = performance.now();
+  try {
+    const app = getOnDeviceFirebaseApp();
+    const ai = getAI(app, { backend: new AgentPlatformBackend(vertexLocation()) });
+    const model = getGenerativeModel(ai, { mode: InferenceMode.ONLY_ON_DEVICE }) as HybridModel;
+    const result = await withTimeout((signal) => model.generateContent(fullPrompt, { signal }), AI_TIMEOUT_MS);
+    const latencyMs = Math.max(0, Math.round(performance.now() - started));
+    const text = readText(result.response);
+    const plan = planRoute({
+      online: false,
+      high: thresholds.high,
+      cloudCutoff: thresholds.cloud_cutoff,
+      confidence,
+      inferenceSource: 'on_device',
+      deviceStatus: 'available',
+      inputChars,
+    });
+    safeLog({
+      ts: new Date().toISOString(),
+      feature: context.feature,
+      route: 'device',
+      fallback_reason: plan.reason,
+      latency_ms: latencyMs,
+      input_chars: inputChars,
+      output_chars: text.length,
+      model: ON_DEVICE_MODEL_NAME,
+      confidence,
+      session_id: sessionId,
+      outcome: 'ok',
+      ...loggedLang(context),
+      ...(context.feature === 'rsvp' ? { edited_by_guest: false } : {}),
+    });
+    return {
+      text,
+      route: 'device',
+      fallbackReason: plan.reason,
+      latencyMs,
+      inputChars,
+      outputChars: text.length,
+      model: ON_DEVICE_MODEL_NAME,
+    };
+  } catch (error) {
+    const latencyMs = Math.max(0, Math.round(performance.now() - started));
+    if (isClientHttpError(error)) {
+      clearOfflineLatch();
+      throw error;
+    }
+    if (shouldLatchOffline(error)) latchOffline();
+    return offlineResult(context, inputChars, latencyMs);
+  }
+}
+
+async function answerOffline(prompt: string, context: AskContext): Promise<AskResult> {
+  if (cachedProbe !== null && cachedProbe !== 'available') {
+    return offlineResult(context, prompt.length, 0);
+  }
+  const deviceStatus = cachedProbe ?? (await probeWithCap());
+  if (deviceStatus !== 'available') {
+    return offlineResult(context, prompt.length, 0);
+  }
+  return answerOnDevice(prompt, context);
+}
+
 export async function ask(prompt: string, context: AskContext): Promise<AskResult> {
   if (!isFeature(context.feature)) {
     throw new Error('feature-invalid');
+  }
+  if (isOfflineNow()) {
+    return answerOffline(prompt, context);
   }
 
   const fullPrompt = composePrompt(prompt, context.system);
@@ -189,27 +299,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   const sessionId = getSessionId();
   const cloudModel = cloudModelName();
   const thresholds = thresholdsFor(context.feature);
-  const online = !isOfflineNow();
-  if (!online) {
-    const settled = offlineResult(context, inputChars, 0);
-    safeLog({
-      ts: new Date().toISOString(),
-      feature: context.feature,
-      route: 'device',
-      fallback_reason: 'no_model',
-      latency_ms: 0,
-      input_chars: inputChars,
-      output_chars: settled.outputChars,
-      model: ON_DEVICE_MODEL_NAME,
-      confidence,
-      session_id: sessionId,
-      outcome: 'error',
-      error_code: 'offline',
-      ...loggedLang(context),
-      ...(context.feature === 'rsvp' ? { edited_by_guest: false } : {}),
-    });
-    return settled;
-  }
+  const online = true;
   const deviceStatus = await probeWithCap();
   const app = getFirebaseApp();
   // firebase 13 removed VertexAIBackend. AgentPlatformBackend is that Vertex / Agent Platform API.
@@ -314,28 +404,12 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
     const route = plan.route;
     const fallbackReason = plan.reason;
-    const timedOut = error instanceof AiTimeoutError;
-    const network = isNetworkFailure(error);
-    if (timedOut || network) {
+    if (isClientHttpError(error)) {
+      clearOfflineLatch();
+    }
+    if (shouldLatchOffline(error)) {
       latchOffline();
-      const settled = offlineResult(context, inputChars, latencyMs);
-      safeLog({
-        ts: new Date().toISOString(),
-        feature: context.feature,
-        route: 'device',
-        fallback_reason: 'no_model',
-        latency_ms: latencyMs,
-        input_chars: inputChars,
-        output_chars: settled.outputChars,
-        model: ON_DEVICE_MODEL_NAME,
-        confidence,
-        session_id: sessionId,
-        outcome: 'error',
-        error_code: timedOut ? 'timeout' : 'offline',
-        ...loggedLang(context),
-        ...(context.feature === 'rsvp' ? { edited_by_guest: false } : {}),
-      });
-      return settled;
+      return offlineResult(context, inputChars, latencyMs);
     }
     const errorCode = promptErrorCode(error);
     safeLog({

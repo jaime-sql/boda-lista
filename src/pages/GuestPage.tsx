@@ -9,7 +9,7 @@ import type { AskContext, AskResult, Route } from '../ai/types';
 import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import { Icon, Izote } from '../components/Icon';
 import { LangToggle } from '../components/LangToggle';
-import { RouteBadge } from '../components/RouteBadge';
+import { OfflineBadge, RouteBadge } from '../components/RouteBadge';
 import { useToast } from '../components/ToastProvider';
 import { resolveWeddingInfo } from '../data/loadWeddingInfo';
 import type { WeddingInfo } from '../data/types';
@@ -142,6 +142,7 @@ type ChatTurn = {
   route: Route;
   unknown: boolean;
   unsure: boolean;
+  offline?: boolean;
 };
 
 type GuestPageProps = {
@@ -232,6 +233,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
           route: result.route,
           unknown: answer.length === 0 || isUnknownAnswer(answer),
           unsure: result.fallbackReason === 'offline_no_threshold',
+          offline: result.offline === true,
         },
       ]);
       setQuestion('');
@@ -364,7 +366,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
                     </button>
                   </div>
                   <div className="foot">
-                    <RouteBadge route={turn.route} lang={lang} />
+                    {turn.offline ? <OfflineBadge lang={lang} /> : <RouteBadge route={turn.route} lang={lang} />}
                     <span className="sm muted">{copy.noSource}</span>
                   </div>
                 </div>
@@ -373,7 +375,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
                   {turn.route !== 'sheet' && turn.unsure ? <p className="unsure-label">{UNSURE_LABEL}</p> : null}
                   <p>{turn.answer}</p>
                   <div className="foot">
-                    <RouteBadge route={turn.route} lang={lang} />
+                    {turn.offline ? <OfflineBadge lang={lang} /> : <RouteBadge route={turn.route} lang={lang} />}
                     <span className="sm muted">
                       {source ? `${copy.source}: ${source}` : copy.noSource}
                     </span>
