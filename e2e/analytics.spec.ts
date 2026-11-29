@@ -77,32 +77,33 @@ test('analytics panel shows the saved copy on a phone without horizontal overflo
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/admin');
 
-  await expect(page.getByRole('heading', { name: 'Cómo responde la IA' })).toBeVisible();
-  await expect(page.getByText('Respondido en tu teléfono')).toBeVisible();
-  await expect(page.getByText('Llamadas a la nube ahorradas')).toBeVisible();
-  await expect(page.getByText('Sin conexión, sin umbral')).toBeVisible();
-  await expect(page.getByText(/Copia guardada del/)).toBeVisible();
-  await expect(page.getByText('Errores: 3 · es 2 · en 1')).toBeVisible();
-  await expect(page.getByText('Errores / Errors')).toHaveCount(0);
-
-  await page.getByRole('button', { name: 'EN', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Diagnostics' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'How the AI answers' })).toBeVisible();
   await expect(page.getByText('Answered on your phone')).toBeVisible();
+  await expect(page.getByText('Cloud calls saved')).toBeVisible();
+  await expect(page.getByText('Offline, no cutoff')).toBeVisible();
+  await expect(page.getByText(/Saved copy from/)).toBeVisible();
+  await expect(page.getByText('Errors: 3 · es 2 · en 1')).toBeVisible();
+  await expect(page.getByText('Errores / Errors')).toHaveCount(0);
   await expect(page.getByText('By feature')).toBeVisible();
   await expect(page.getByText('Why it went to the cloud')).toBeVisible();
   await expect(page.getByText(/Answered from the wedding info: 8/)).toBeVisible();
   await expect(page.getByText('Not enough data yet: no percentage is shown.')).toBeVisible();
   await expect(page.getByText('Pocos datos aún')).toHaveCount(0);
-  await expect(page.getByText('Errors: 3 · es 2 · en 1')).toBeVisible();
   await expect(page.getByText(/El Salvador time/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
-  await expect(page.getByText('Errores:')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'ES', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Cómo responde la IA' })).toBeVisible();
+  await expect(page.getByText('Respondido en tu teléfono')).toBeVisible();
+  await expect(page.getByText('Errores: 3 · es 2 · en 1')).toBeVisible();
+  await expect(page.getByText('Errores / Errors')).toHaveCount(0);
+  await expect(page.getByText('Errors:')).toHaveCount(0);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 
-  const chip = await page.getByRole('button', { name: 'Last 24 h' }).boundingBox();
+  const chip = await page.getByRole('button', { name: 'Últimas 24 h' }).boundingBox();
   expect(chip?.height ?? 0).toBeGreaterThanOrEqual(48);
 
   await page.screenshot({ path: 'docs/screenshots/analytics-mobile.png', fullPage: true });
@@ -110,6 +111,6 @@ test('analytics panel shows the saved copy on a phone without horizontal overflo
 
 test('admin hides the analytics panel when there is no saved copy and no sign-in', async ({ page }) => {
   await page.goto('/admin');
-  await expect(page.getByRole('heading', { name: 'Diagnóstico' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Cómo responde la IA' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Diagnostics' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How the AI answers' })).toHaveCount(0);
 });

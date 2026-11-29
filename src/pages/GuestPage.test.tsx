@@ -8,6 +8,7 @@ import * as sheetLog from '../ai/sheetLog';
 import type { AskContext, AskResult } from '../ai/types';
 import { ToastProvider } from '../components/ToastProvider';
 import * as firebaseConfig from '../firebase/config';
+import { UI_LANG_KEY } from '../lib/uiLang';
 import { GuestPage, UNSURE_LABEL } from './GuestPage';
 
 function deferred() {
@@ -20,7 +21,12 @@ function deferred() {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem(UI_LANG_KEY);
 });
+
+async function chooseSpanish(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /^ES$/ }));
+}
 
 describe('GuestPage', () => {
   it('shows the sheet, the searching state, and the real route', async () => {
@@ -41,6 +47,8 @@ describe('GuestPage', () => {
     );
     expect(screen.getByText(/Hacienda El Sauce/)).toBeTruthy();
     expect(screen.queryByText(/Jardín El Ejemplo/)).toBeNull();
+    expect(screen.getByLabelText('Your question')).toBeTruthy();
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     expect(await screen.findByText('Buscando en la información de la boda…')).toBeTruthy();
@@ -83,6 +91,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), 'What time is the ceremony at Salón El Encanto?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     const userTurn = String(requestAnswer.mock.calls[0]?.[0]);
@@ -111,6 +120,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     expect(await screen.findByText(UNSURE_LABEL)).toBeTruthy();
@@ -131,6 +141,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     for (const label of ['Horario', 'Lugar', 'Vestimenta', 'Parqueo', 'Regalos', 'Contactos']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
@@ -182,6 +193,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     const alert = await screen.findByRole('alert');
@@ -212,6 +224,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     const alert = await screen.findByRole('alert');
@@ -220,5 +233,29 @@ describe('GuestPage', () => {
     await user.click(screen.getByRole('button', { name: 'EN' }));
     expect(screen.getByRole('alert').textContent).toContain('Use the quick questions on the wedding info.');
     expect(screen.getByRole('alert').textContent).not.toContain('preguntas rápidas');
+  });
+
+  it('starts in English and keeps an explicit Spanish choice', async () => {
+    const user = userEvent.setup();
+    const requestAnswer = vi.fn();
+    const { unmount } = render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={requestAnswer} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Your question')).toBeTruthy();
+    await chooseSpanish(user);
+    expect(screen.getByLabelText('Tu pregunta')).toBeTruthy();
+    unmount();
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={requestAnswer} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Tu pregunta')).toBeTruthy();
   });
 });

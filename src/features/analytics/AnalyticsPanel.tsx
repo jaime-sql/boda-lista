@@ -192,7 +192,7 @@ type Props = {
   lang?: UiLang;
 };
 
-export function AnalyticsPanel({ signedIn, online, reload, onRetry, lang = 'es' }: Props) {
+export function AnalyticsPanel({ signedIn, online, reload, onRetry, lang = 'en' }: Props) {
   const copy = COPY[lang];
   const [rollup, setRollup] = useState<Rollup | null>(null);
   const [source, setSource] = useState<Source>('live');

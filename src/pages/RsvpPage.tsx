@@ -15,6 +15,7 @@ import { extractSongs } from '../features/song/extract';
 import { saveSong, toSavedSong } from '../features/song/save';
 import { calendarUrl, dateLine, mapsUrl, partnerInitials, type UiLang } from '../features/qa/sheetView';
 import { GUEST_FAILURE, logGuestFailure } from '../lib/guestFailure';
+import { useUiLang } from '../lib/uiLang';
 import { useOnline } from '../lib/useOnline';
 
 type Lang = UiLang;
@@ -166,7 +167,7 @@ function RsvpScreen() {
   const navigate = useNavigate();
   const publish = useToast();
   const [params] = useSearchParams();
-  const [lang, setLang] = useState<Lang>('es');
+  const [lang, setLang] = useUiLang();
   const [sheet, setSheet] = useState<WeddingInfo | null>(null);
   const [step, setStep] = useState<Step>('paste');
   const [message, setMessage] = useState('');
@@ -184,10 +185,6 @@ function RsvpScreen() {
   const [savingSongs, setSavingSongs] = useState(false);
   const [submittedSongs, setSubmittedSongs] = useState<SubmittedSong[]>([]);
   const copy = COPY[lang];
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
 
   useEffect(() => {
     let alive = true;

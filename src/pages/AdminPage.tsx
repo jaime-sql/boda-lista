@@ -18,7 +18,7 @@ import {
   energyBucket,
 } from '../features/song/playlist';
 import { fetchSongs, type SavedSong } from '../features/song/save';
-import type { UiLang } from '../features/qa/sheetView';
+import { useUiLang } from '../lib/uiLang';
 import { useOnline } from '../lib/useOnline';
 import '../styles/admin.css';
 
@@ -181,13 +181,9 @@ export function AdminPage() {
   const [songs, setSongs] = useState<SavedSong[]>([]);
   const [songsStatus, setSongsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [reload, setReload] = useState(0);
-  const [lang, setLang] = useState<UiLang>('es');
+  const [lang, setLang] = useUiLang();
   const copy = COPY[lang];
   const problem = getFirebaseProblem();
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
 
   useEffect(() => {
     let alive = true;

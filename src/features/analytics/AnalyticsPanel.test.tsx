@@ -27,7 +27,7 @@ function logs(count: number, over: Partial<PromptLog> & { route: Route }): Promp
 }
 
 function renderPanel(props: Partial<React.ComponentProps<typeof AnalyticsPanel>> = {}) {
-  return render(<AnalyticsPanel signedIn online reload={0} onRetry={() => undefined} {...props} />);
+  return render(<AnalyticsPanel lang="es" signedIn online reload={0} onRetry={() => undefined} {...props} />);
 }
 
 function stubSnapshot(body: unknown | null) {

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components/ToastProvider';
 import type { SavedSong } from '../features/song/save';
+import { UI_LANG_KEY } from '../lib/uiLang';
 import { AdminPage } from './AdminPage';
 
 const { fetchSongs, fetchRecentLogs, fetchAllLogs } = vi.hoisted(() => ({
@@ -43,6 +44,7 @@ afterEach(() => {
   cleanup();
   fetchSongs.mockReset();
   fetchRecentLogs.mockClear();
+  localStorage.removeItem(UI_LANG_KEY);
   vi.restoreAllMocks();
 });
 
@@ -103,6 +105,7 @@ describe('AdminPage DJ playlist', () => {
       </ToastProvider>,
     );
 
+    await user.click(await screen.findByRole('button', { name: /^ES$/ }));
     expect(await screen.findByRole('heading', { name: 'Lista para el DJ' })).toBeTruthy();
     expect(await screen.findByText('2 canciones únicas de 4 pedidos · 1 por revisar')).toBeTruthy();
 
@@ -126,7 +129,7 @@ describe('AdminPage DJ playlist', () => {
     expect(printSpy).toHaveBeenCalledOnce();
   });
 
-  it('switches every organizer string to English', async () => {
+  it('starts in English and still switches every organizer string', async () => {
     const user = userEvent.setup();
     fetchSongs.mockResolvedValue([]);
     render(
@@ -134,9 +137,7 @@ describe('AdminPage DJ playlist', () => {
         <AdminPage />
       </ToastProvider>,
     );
-    expect(await screen.findByRole('heading', { name: 'Diagnóstico' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'EN' }));
-    expect(screen.getByRole('heading', { name: 'Diagnostics' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Diagnostics' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'How the AI answers' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'DJ playlist' })).toBeTruthy();
     expect(await screen.findByText('No songs yet')).toBeTruthy();
@@ -145,5 +146,20 @@ describe('AdminPage DJ playlist', () => {
     expect(screen.getByRole('button', { name: 'What is saved' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Diagnóstico' })).toBeNull();
     expect(screen.queryByText('Errores / Errors')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^ES$/ }));
+    expect(screen.getByRole('heading', { name: 'Diagnóstico' })).toBeTruthy();
+  });
+
+  it('opens in a stored Spanish choice without reading the browser language', async () => {
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US');
+    localStorage.setItem(UI_LANG_KEY, 'es');
+    fetchSongs.mockResolvedValue([]);
+    render(
+      <ToastProvider>
+        <AdminPage />
+      </ToastProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Diagnóstico' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Diagnostics' })).toBeNull();
   });
 });

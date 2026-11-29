@@ -1,6 +1,7 @@
 import * as Form from '@radix-ui/react-form';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { useUiLang } from '../lib/uiLang';
 import type { FormEvent } from 'react';
 import { ask } from '../ai/hybrid';
 import { logSheetDecision } from '../ai/sheetLog';
@@ -33,7 +34,6 @@ import {
   personName,
   venueLine,
   whatsAppUrl,
-  type UiLang,
 } from '../features/qa/sheetView';
 import { useOnline } from '../lib/useOnline';
 
@@ -163,7 +163,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
   const online = useOnline();
   const navigate = useNavigate();
   const publish = useToast();
-  const [lang, setLang] = useState<UiLang>('es');
+  const [lang, setLang] = useUiLang();
   const copy = COPY[lang];
   const [sheet, setSheet] = useState<WeddingInfo | null>(null);
   const [sheetStatus, setSheetStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -173,10 +173,6 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
   const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
   const [failed, setFailed] = useState(false);
   const [device, setDevice] = useState<DeviceAvailability | null>(null);
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
 
   useEffect(() => {
     let alive = true;

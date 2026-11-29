@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SavedRsvp } from '../features/rsvp/save';
 import type { SavedSong } from '../features/song/save';
 import * as firebaseConfig from '../firebase/config';
+import { UI_LANG_KEY } from '../lib/uiLang';
 import { RsvpPage, UNSURE_LABEL } from './RsvpPage';
 
 const { extractRsvp, saveRsvp, extractSong, extractSongs, saveSong } = vi.hoisted(() => {
@@ -58,8 +59,14 @@ afterEach(() => {
   extractSong.mockReset();
   extractSongs.mockClear();
   saveSong.mockClear();
+  localStorage.removeItem(UI_LANG_KEY);
   vi.restoreAllMocks();
 });
+
+async function renderSpanish(user: ReturnType<typeof userEvent.setup>) {
+  renderRsvp();
+  await user.click(await screen.findByRole('button', { name: /^ES$/ }));
+}
 
 function renderRsvp() {
   render(
@@ -125,7 +132,7 @@ describe('RsvpPage', () => {
         retried: false,
       });
 
-    renderRsvp();
+    await renderSpanish(user);
     expect(await screen.findByRole('heading', { name: 'Tu invitación' })).toBeTruthy();
     expect(
       screen.getByText(
@@ -199,7 +206,7 @@ describe('RsvpPage', () => {
       },
       retried: false,
     });
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'Sí vamos. Canciones: QA Song 1 - Artist A, QA Song 2 - Artist B');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -213,7 +220,7 @@ describe('RsvpPage', () => {
   it('tells an offline guest the reply will send when the network returns', async () => {
     const user = userEvent.setup();
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    renderRsvp();
+    await renderSpanish(user);
     expect(await screen.findByText('Sin conexión: se enviará al volver')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'EN' }));
     expect(screen.getByText('Offline: will send when back online')).toBeTruthy();
@@ -235,7 +242,7 @@ describe('RsvpPage', () => {
       },
       retried: true,
     });
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'hmm');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -258,7 +265,7 @@ describe('RsvpPage', () => {
       },
       retried: false,
     });
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'tal vez');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -289,7 +296,7 @@ describe('RsvpPage', () => {
       },
       retried: false,
     });
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'No podremos ir');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -303,7 +310,7 @@ describe('RsvpPage', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(firebaseConfig, 'missingEnv').mockReturnValue(['VITE_APPCHECK_SITE_KEY']);
     extractRsvp.mockRejectedValue(new Error('firebase-config-missing'));
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'Si, vamos tres');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
@@ -338,7 +345,7 @@ describe('RsvpPage', () => {
       retried: false,
     });
     saveRsvp.mockRejectedValue(new Error('firebase-config-missing'));
-    renderRsvp();
+    await renderSpanish(user);
     await screen.findByRole('heading', { name: 'Tu invitación' });
     await user.type(screen.getByLabelText('Respuesta'), 'Si, vamos tres');
     await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
