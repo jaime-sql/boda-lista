@@ -16,7 +16,7 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/__/, /^\/assets\//, /^\/sw\.js$/, /^\/registerSW\.js$/, /^\/workbox-/, /^\/version\.json$/],
+        navigateFallbackDenylist: [/^\/__/, /^\/assets\//, /^\/sw\.js$/, /^\/registerSW\.js$/, /^\/workbox-/, /\/version\.json/],
         globPatterns: ['**/*.{js,css,html,svg,ico,woff,woff2,json,webmanifest}'],
         globIgnores: ['**/version.json'],
         runtimeCaching: [
@@ -25,7 +25,7 @@ export default defineConfig({
             handler: 'NetworkOnly',
           },
           {
-            urlPattern: /\/version\.json$/,
+            urlPattern: ({ url }: { url: URL }) => url.pathname === '/version.json',
             handler: 'NetworkOnly',
           },
         ],
