@@ -1,5 +1,5 @@
 import * as Form from '@radix-ui/react-form';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useUiLang } from '../lib/uiLang';
 import type { FormEvent } from 'react';
@@ -206,6 +206,18 @@ type GuestPageProps = {
   requestDedication?: (text: string, lang: UiLang) => Promise<DedicationAttempt>;
 };
 
+const SONG_PANEL_ID = 'song-request-panel';
+
+function songDeepLink(hash: string): boolean {
+  return hash === '#song-request' || hash === '#song-request-title';
+}
+
+function songDraftInProgress(text: string, draft: SongDraft | null): boolean {
+  if (text.trim().length > 0) return true;
+  if (!draft) return false;
+  return [draft.source, draft.title, draft.artist, draft.dedicatedTo, draft.message].some((part) => part.trim().length > 0);
+}
+
 function refusalPhrase(text: string): string | null {
   const normalized = text.trim().replace(/\s+/g, ' ');
   if (normalized === UNKNOWN_ANSWER) return UNKNOWN_ANSWER;
@@ -220,6 +232,7 @@ function isUnknownAnswer(text: string): boolean {
 export function GuestPage({ requestAnswer = ask, requestDedication = extractDedication }: GuestPageProps) {
   const online = useOnline();
   const navigate = useNavigate();
+  const location = useLocation();
   const publish = useToast();
   const [lang, setLang] = useUiLang();
   const copy = COPY[lang];
@@ -234,6 +247,13 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
   const [songText, setSongText] = useState('');
   const [songBusy, setSongBusy] = useState(false);
   const [songDraft, setSongDraft] = useState<SongDraft | null>(null);
+  const songLinked = songDeepLink(location.hash);
+  const songDraftOpen = songDraftInProgress(songText, songDraft);
+  const [songOpen, setSongOpen] = useState(songLinked);
+
+  useEffect(() => {
+    if (songLinked || songDraftOpen) setSongOpen(true);
+  }, [songLinked, songDraftOpen]);
 
   useEffect(() => {
     let alive = true;
@@ -590,7 +610,22 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
         ) : null}
       </main>
       <section className="g-song card" aria-labelledby="song-request-title">
-        <h2 id="song-request-title">{copy.songTitle}</h2>
+        <h2 id="song-request-title">
+          <button
+            type="button"
+            className="g-song-toggle"
+            aria-expanded={songOpen}
+            aria-controls={SONG_PANEL_ID}
+            onClick={() => setSongOpen((open) => (open && songDraftOpen ? true : !open))}
+          >
+            <span aria-hidden="true">♪</span>
+            <span>{copy.songTitle}</span>
+            <span className="g-song-chevron" aria-hidden="true">
+              {songOpen ? '∧' : '∨'}
+            </span>
+          </button>
+        </h2>
+        <div id={SONG_PANEL_ID} hidden={!songOpen}>
         <p className="hint">{copy.songHint}</p>
         {songDraft ? (
           <form
@@ -682,6 +717,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
             </button>
           </form>
         )}
+        </div>
       </section>
       <section className="g-quick">
         <h2>{copy.quick}</h2>

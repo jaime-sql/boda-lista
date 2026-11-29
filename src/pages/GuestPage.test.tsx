@@ -311,6 +311,7 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { name: 'Request a song' });
+    await user.click(screen.getByRole('button', { name: 'Request a song' }));
     await user.type(
       screen.getByLabelText('Your request'),
       'Play Vivir mi vida for my sister Karla, she just got engaged!',
@@ -341,5 +342,60 @@ describe('GuestPage', () => {
     expect(screen.getByLabelText('Título')).toHaveProperty('value', '');
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(screen.getByLabelText('Tu pedido')).toBeTruthy();
+  });
+
+  it('collapses the song card until it is opened, and keeps a typed draft expanded', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    const header = await screen.findByRole('button', { name: 'Request a song' });
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(header.getAttribute('aria-controls')).toBe('song-request-panel');
+    expect(header.textContent).toContain('♪');
+    expect(header.textContent).toContain('∨');
+    expect(document.getElementById('song-request-panel')?.hasAttribute('hidden')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Read request' })).toBeNull();
+
+    await user.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    expect(header.textContent).toContain('∧');
+    expect(screen.getByText('Type the song and, if you want, who it is for.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Read request' })).toBeTruthy();
+
+    await user.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById('song-request-panel')?.hasAttribute('hidden')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Read request' })).toBeNull();
+
+    await user.click(header);
+    await user.type(screen.getByLabelText('Your request'), 'Vivir mi vida');
+    await user.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('Your request')).toHaveProperty('value', 'Vivir mi vida');
+
+    await chooseSpanish(user);
+    const spanish = screen.getByRole('button', { name: 'Pide una canción' });
+    expect(spanish.getAttribute('aria-expanded')).toBe('true');
+    expect(spanish.textContent).toContain('♪');
+    expect(spanish.textContent).toContain('∧');
+    expect(screen.getByLabelText('Tu pedido')).toHaveProperty('value', 'Vivir mi vida');
+  });
+
+  it('opens the song card from the #song-request deep link', async () => {
+    render(
+      <MemoryRouter initialEntries={['/#song-request']}>
+        <ToastProvider>
+          <GuestPage />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    const header = await screen.findByRole('button', { name: 'Request a song' });
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('Your request')).toBeTruthy();
   });
 });

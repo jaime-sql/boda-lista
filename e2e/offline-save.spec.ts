@@ -44,6 +44,7 @@ test('offline dedication save closes the card within a second', async ({ page, c
     sessionStorage.setItem('boda-lista.dedication-mock', JSON.stringify(payload));
   }, { online: askResult(JSON.stringify(parsed)), offline: askResult(JSON.stringify(parsed)) });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Request a song' }).click();
   await page.getByLabel('Your request').fill('Play Vivir mi vida for my sister Karla, she just got engaged!');
   await page.getByRole('button', { name: 'Read request' }).click();
   await expect(page.getByRole('heading', { name: 'Confirm the song' })).toBeVisible();
