@@ -11,14 +11,30 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       manifest: false,
+      includeAssets: [
+        'favicon.svg',
+        'favicon-16.png',
+        'favicon-32.png',
+        'apple-touch-icon.png',
+        'icon-192.png',
+        'icon-512.png',
+      ],
       disable: process.env.VITEST === 'true',
       workbox: {
         skipWaiting: true,
         clientsClaim: true,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/__/, /^\/assets\//, /^\/sw\.js$/, /^\/registerSW\.js$/, /^\/workbox-/, /\/version\.json/],
-        globPatterns: ['**/*.{js,css,html,svg,ico,woff,woff2,json,webmanifest}'],
-        globIgnores: ['**/version.json'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2,json,webmanifest}'],
+        globIgnores: [
+          '**/version.json',
+          'favicon.svg',
+          'favicon-16.png',
+          'favicon-32.png',
+          'apple-touch-icon.png',
+          'icon-192.png',
+          'icon-512.png',
+        ],
         runtimeCaching: [
           {
             urlPattern: FIREBASE_OR_GOOGLE,
