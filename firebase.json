@@ -7,7 +7,7 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [
       {
-        "regex": "^/(?!assets/|__/|sw\\.js$|registerSW\\.js$|workbox-).*$",
+        "regex": "^/(?:[^a].*|a(?:[^s].*)?|as(?:[^s].*)?|ass(?:[^e].*)?|asse(?:[^t].*)?|asset(?:[^s].*)?|assets[^/].*)?$",
         "destination": "/index.html"
       }
     ],
