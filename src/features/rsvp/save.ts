@@ -1,5 +1,7 @@
 import { addDoc, collection } from 'firebase/firestore';
 import { getFirestoreDb } from '../../firebase/client';
+import { isOfflineNow } from '../../lib/online';
+import { settleWrite, type SaveOutcome } from '../../lib/queuedWrite';
 import type { RsvpExtraction } from './parse';
 
 export interface SavedRsvp {
@@ -28,8 +30,10 @@ export function toSavedRsvp(householdId: string, fields: RsvpExtraction, edited:
   };
 }
 
-export async function saveRsvp(record: SavedRsvp): Promise<void> {
-  if (import.meta.env.VITE_E2E === 'true') return;
-  const db = getFirestoreDb();
-  await addDoc(collection(db, 'rsvps'), { ...record });
+export async function saveRsvp(record: SavedRsvp): Promise<SaveOutcome> {
+  if (import.meta.env.VITE_E2E === 'true') return isOfflineNow() ? 'queued' : 'saved';
+  return settleWrite(async () => {
+    const db = getFirestoreDb();
+    await addDoc(collection(db, 'rsvps'), { ...record });
+  });
 }
