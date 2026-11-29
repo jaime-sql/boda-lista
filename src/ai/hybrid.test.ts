@@ -327,6 +327,34 @@ describe('ask', () => {
     }
   });
 
+  it('prefers the on-device model and does not wait for the prompt log', async () => {
+    mocks.generateContent.mockResolvedValue({
+      response: { text: () => ANSWER, inferenceSource: 'on_device' },
+    });
+    let release: (value: { id: string }) => void = () => undefined;
+    mocks.addDoc.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const pending = ask(PROMPT, { feature: 'song', preferOnDevice: true, deferLog: true, lang: 'en' });
+    await expect(pending).resolves.toMatchObject({
+      text: ANSWER,
+      route: 'device',
+      fallbackReason: null,
+      model: 'gemini-nano',
+    });
+    expect(getGenerativeModel).toHaveBeenCalledWith(expect.anything(), {
+      mode: InferenceMode.PREFER_ON_DEVICE,
+      inCloudParams: { model: 'gemini-3.5-flash-lite' },
+    });
+    expect(mocks.addDoc).toHaveBeenCalledOnce();
+    release({ id: 'later' });
+    await Promise.resolve();
+  });
+
   it('reuses one session id', async () => {
     await ask('uno', { feature: 'guest_question' });
     await ask('dos', { feature: 'guest_question' });

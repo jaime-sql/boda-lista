@@ -16,6 +16,7 @@ import {
   downloadPlaylistCsv,
   ENERGY_LEVEL,
   energyBucket,
+  onlyDedications,
 } from '../features/song/playlist';
 import { fetchSongs, type SavedSong } from '../features/song/save';
 import { useUiLang } from '../lib/uiLang';
@@ -85,6 +86,10 @@ const COPY = {
     reviewHeading: 'Por revisar',
     noTitle: 'Sin título claro',
     review: 'Revisar',
+    filter: 'Dedicatorias',
+    filterEmpty: 'Ninguna canción tiene dedicatoria.',
+    forPerson: (name: string) => `Para ${name}`,
+    readAloud: 'Para leer:',
     download: 'Descargar CSV',
     print: 'Imprimir',
     downloadedTitle: 'Lista descargada',
@@ -156,6 +161,10 @@ const COPY = {
     reviewHeading: 'To review',
     noTitle: 'No clear title',
     review: 'Review',
+    filter: 'Dedications',
+    filterEmpty: 'No song has a dedication.',
+    forPerson: (name: string) => `For ${name}`,
+    readAloud: 'Read aloud:',
     download: 'Download CSV',
     print: 'Print',
     downloadedTitle: 'Playlist downloaded',
@@ -181,6 +190,7 @@ export function AdminPage() {
   const [songs, setSongs] = useState<SavedSong[]>([]);
   const [songsStatus, setSongsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [reload, setReload] = useState(0);
+  const [dedicationsOnly, setDedicationsOnly] = useState(false);
   const [lang, setLang] = useUiLang();
   const copy = COPY[lang];
   const problem = getFirebaseProblem();
@@ -251,6 +261,10 @@ export function AdminPage() {
   }, [user, online, reload]);
 
   const playlist = useMemo(() => buildDjPlaylist(songs), [songs]);
+  const view = useMemo(
+    () => (dedicationsOnly ? onlyDedications(playlist) : playlist),
+    [dedicationsOnly, playlist],
+  );
 
   async function signIn() {
     setAuthError(false);
@@ -393,18 +407,26 @@ export function AdminPage() {
             <div className="card">
               <div className="dj-head">
                 <p className="muted sm">
-                  {copy.unique(playlist.uniqueCount)} {copy.of} {copy.requests(playlist.totalRequests)}
-                  {playlist.ambiguous.length > 0 ? ` · ${copy.toReview(playlist.ambiguous.length)}` : ''}
+                  {copy.unique(view.uniqueCount)} {copy.of} {copy.requests(view.totalRequests)}
+                  {view.ambiguous.length > 0 ? ` · ${copy.toReview(view.ambiguous.length)}` : ''}
                 </p>
+                <button
+                  type="button"
+                  className={`chip no-print${dedicationsOnly ? ' on' : ''}`}
+                  aria-pressed={dedicationsOnly}
+                  onClick={() => setDedicationsOnly((current) => !current)}
+                >
+                  {copy.filter}
+                </button>
               </div>
-              {playlist.tracks.length > 0 ? (
+              {view.tracks.length > 0 ? (
                 <div className="dj-arrow">
                   <span>{copy.slowEnd}</span>
                   <span aria-hidden="true">→</span>
                   <span>{copy.danceEnd}</span>
                 </div>
               ) : null}
-              {playlist.groups.map((group) => {
+              {view.groups.map((group) => {
                 const level = ENERGY_LEVEL[group.bucket];
                 return (
                   <div key={group.bucket}>
@@ -420,6 +442,16 @@ export function AdminPage() {
                             <span className="dj-tt">
                               <b>{track.title}</b>
                               <span className="muted sm">{track.artist ?? copy.artistUnknown}</span>
+                              {track.dedications.map((item, index) => (
+                                <span key={`${item.dedicatedTo ?? ''}-${item.message ?? ''}-${index}`} className="dj-dedication">
+                                  {item.dedicatedTo ? <span>{copy.forPerson(item.dedicatedTo)}</span> : null}
+                                  {item.message ? (
+                                    <span>
+                                      <span className="muted">{copy.readAloud}</span> {item.message}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              ))}
                             </span>
                             <span className="dj-eq" role="img" aria-label={copy.energy(level)}>
                               {EQ_HEIGHTS.map((heightClass, index) => (
@@ -437,11 +469,14 @@ export function AdminPage() {
                   </div>
                 );
               })}
-              {playlist.ambiguous.length > 0 ? (
+              {dedicationsOnly && view.tracks.length === 0 && view.ambiguous.length === 0 ? (
+                <p className="hint dj-empty-filter">{copy.filterEmpty}</p>
+              ) : null}
+              {view.ambiguous.length > 0 ? (
                 <div>
                   <h3 className="dj-group-title amb">{copy.reviewHeading}</h3>
                   <ul className="dj-playlist">
-                    {playlist.ambiguous.map((song, index) => (
+                    {view.ambiguous.map((song, index) => (
                       <li key={`${song.household_id}-${song.slot}-${song.ts}-${index}`} className="dj-trk amb">
                         <Icon name="flag" size={18} />
                         <span className="dj-tt">
@@ -450,6 +485,16 @@ export function AdminPage() {
                             {song.artist ? `${song.artist} · ` : ''}
                             {copy.noTitle} · {song.household_id}
                           </span>
+                          {song.dedicated_to || song.dedication_message ? (
+                            <span className="dj-dedication">
+                              {song.dedicated_to ? <span>{copy.forPerson(song.dedicated_to)}</span> : null}
+                              {song.dedication_message ? (
+                                <span>
+                                  <span className="muted">{copy.readAloud}</span> {song.dedication_message}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="badge badge-review">{copy.review}</span>
                       </li>

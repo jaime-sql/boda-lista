@@ -150,7 +150,9 @@ function isValidSong(data) {
       'energy',
       'ambiguous',
       'raw_text',
-      'ts'
+      'ts',
+      'dedicated_to',
+      'dedication_message'
     ])
     && data.household_id is string
     && data.household_id.size() >= 4
@@ -159,8 +161,8 @@ function isValidSong(data) {
     && data.slot is int
     && data.slot >= 1
     && data.slot <= 3
-    && (data.title == null || (data.title is string && data.title.size() >= 1 && data.title.size() <= 200))
-    && (data.artist == null || (data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 200))
+    && (data.title == null || (data.title is string && data.title.size() >= 1 && data.title.size() <= 120))
+    && (data.artist == null || (data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 120))
     && (data.energy == null || data.energy in ['slow', 'medium', 'dance'])
     && data.ambiguous is bool
     && data.raw_text is string
@@ -168,5 +170,19 @@ function isValidSong(data) {
     && data.raw_text.size() <= 500
     && data.ts is string
     && data.ts.size() >= 20
-    && data.ts.size() <= 40;
+    && data.ts.size() <= 40
+    && (
+      !data.keys().hasAny(['dedicated_to'])
+      || data.dedicated_to == null
+      || (data.dedicated_to is string && data.dedicated_to.size() >= 1 && data.dedicated_to.size() <= 80)
+    )
+    && (
+      !data.keys().hasAny(['dedication_message'])
+      || data.dedication_message == null
+      || (
+        data.dedication_message is string
+        && data.dedication_message.size() >= 1
+        && data.dedication_message.size() <= 280
+      )
+    );
 }

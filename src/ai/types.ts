@@ -36,6 +36,10 @@ export interface AskContext {
   confidence?: number | null;
   forceCloud?: boolean;
   lang?: 'es' | 'en';
+  /** Use Firebase AI Logic `PREFER_ON_DEVICE` for this call. */
+  preferOnDevice?: boolean;
+  /** Write the prompt log without awaiting it. */
+  deferLog?: boolean;
 }
 
 export interface AskResult {

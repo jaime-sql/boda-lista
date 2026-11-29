@@ -29,6 +29,8 @@ interface SubmittedSong {
   raw_text: string;
   route: Route | null;
   unsure: boolean;
+  dedicatedTo: string | null;
+  message: string | null;
 }
 
 const CODE_PATTERN = /^[A-Za-z0-9-]{4,40}$/;
@@ -89,6 +91,12 @@ const COPY = {
     songsSummary: 'Canciones',
     songsSkipped: 'Sin canciones',
     songReviewTag: 'Revisar',
+    dedication: 'Dedicatoria',
+    dedicationHint: 'Opcional. Para quién es y un mensaje para leer en voz alta.',
+    dedicationFor: '¿Para quién?',
+    dedicationMessage: 'Mensaje',
+    dedicationForPlaceholder: 'Ej. una hermana',
+    dedicationMessagePlaceholder: 'Unas palabras para leer',
   },
   en: {
     eyebrow: 'Confirm your attendance',
@@ -143,6 +151,12 @@ const COPY = {
     songsSummary: 'Songs',
     songsSkipped: 'No songs',
     songReviewTag: 'Review',
+    dedication: 'Dedication',
+    dedicationHint: 'Optional. Who it is for, plus a message to read aloud.',
+    dedicationFor: 'Who is it for?',
+    dedicationMessage: 'Message',
+    dedicationForPlaceholder: 'e.g. a sister',
+    dedicationMessagePlaceholder: 'A few words to read aloud',
   },
 } as const;
 
@@ -184,6 +198,8 @@ function RsvpScreen() {
   const [readRoute, setReadRoute] = useState<Route | null>(null);
   const [failed, setFailed] = useState(false);
   const [songTexts, setSongTexts] = useState<string[]>(['', '', '']);
+  const [dedicationFor, setDedicationFor] = useState<string[]>(['', '', '']);
+  const [dedicationMessage, setDedicationMessage] = useState<string[]>(['', '', '']);
   const [savingSongs, setSavingSongs] = useState(false);
   const [submittedSongs, setSubmittedSongs] = useState<SubmittedSong[]>([]);
   const copy = COPY[lang];
@@ -309,7 +325,14 @@ function RsvpScreen() {
           ambiguous: true,
           confidence: 0,
         };
-        await saveSong(toSavedSong(code.trim(), item.slot, extraction, item.text));
+        const dedicatedTo = dedicationFor[item.slot - 1]?.trim() ?? '';
+        const message = dedicationMessage[item.slot - 1]?.trim() ?? '';
+        await saveSong(
+          toSavedSong(code.trim(), item.slot, extraction, item.text, {
+            dedicated_to: dedicatedTo || null,
+            dedication_message: message || null,
+          }),
+        );
         if (extraction.ambiguous || extraction.title === null) {
           anyAmbiguous = true;
         }
@@ -321,6 +344,8 @@ function RsvpScreen() {
           raw_text: item.text,
           route: attempt.deterministic ? null : attempt.result.route,
           unsure: attempt.result.fallbackReason === 'offline_no_threshold',
+          dedicatedTo: dedicatedTo || null,
+          message: message || null,
         });
       } catch {
         anyError = true;
@@ -361,6 +386,15 @@ function RsvpScreen() {
 
   function updateSong(index: number, value: string) {
     setSongTexts((prev) => {
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+  }
+
+  function updateDedication(index: number, field: 'for' | 'message', value: string) {
+    const setter = field === 'for' ? setDedicationFor : setDedicationMessage;
+    setter((prev) => {
       const next = [...prev];
       next[index] = value;
       return next;
@@ -546,6 +580,30 @@ function RsvpScreen() {
                     placeholder={copy.songPlaceholder}
                     onChange={(event) => updateSong(i, event.target.value)}
                   />
+                  <fieldset className="song-dedication">
+                    <legend>{copy.dedication}</legend>
+                    <p className="hint">{copy.dedicationHint}</p>
+                    <label htmlFor={`dedication-for-${i}`}>{copy.dedicationFor}</label>
+                    <input
+                      id={`dedication-for-${i}`}
+                      className="input"
+                      maxLength={80}
+                      value={dedicationFor[i]}
+                      disabled={savingSongs}
+                      placeholder={copy.dedicationForPlaceholder}
+                      onChange={(event) => updateDedication(i, 'for', event.target.value)}
+                    />
+                    <label htmlFor={`dedication-message-${i}`}>{copy.dedicationMessage}</label>
+                    <input
+                      id={`dedication-message-${i}`}
+                      className="input"
+                      maxLength={280}
+                      value={dedicationMessage[i]}
+                      disabled={savingSongs}
+                      placeholder={copy.dedicationMessagePlaceholder}
+                      onChange={(event) => updateDedication(i, 'message', event.target.value)}
+                    />
+                  </fieldset>
                 </div>
               ))}
             </section>
@@ -620,6 +678,12 @@ function RsvpScreen() {
                               {item.route ? <RouteBadge route={item.route} lang={lang} /> : null}
                               {item.unsure ? <span className="sm muted">{copy.unsure}</span> : null}
                             </div>
+                            {item.dedicatedTo || item.message ? (
+                              <span className="sm">
+                                {item.dedicatedTo ? `${copy.dedicationFor} ${item.dedicatedTo}` : null}
+                                {item.message ? ` “${item.message}”` : null}
+                              </span>
+                            ) : null}
                           </li>
                         ))}
                       </ul>

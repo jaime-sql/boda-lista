@@ -21,6 +21,7 @@
 .dj-title-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
@@ -83,6 +84,22 @@
 .dj-tt b,
 .dj-tt span {
   overflow-wrap: anywhere;
+}
+
+.dj-dedication {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.dj-empty-filter {
+  padding: var(--space-4) var(--space-5);
+}
+
+.dj-title-row .seg {
+  margin-left: auto;
 }
 
 .dj-req {

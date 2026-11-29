@@ -8,8 +8,18 @@ import * as sheetLog from '../ai/sheetLog';
 import type { AskContext, AskResult } from '../ai/types';
 import { ToastProvider } from '../components/ToastProvider';
 import * as firebaseConfig from '../firebase/config';
+import type { SavedSong } from '../features/song/save';
 import { UI_LANG_KEY } from '../lib/uiLang';
 import { GuestPage, UNSURE_LABEL } from './GuestPage';
+
+const { saveSong } = vi.hoisted(() => ({
+  saveSong: vi.fn<(record: SavedSong) => Promise<void>>(async () => undefined),
+}));
+
+vi.mock('../features/song/save', async () => {
+  const actual = await vi.importActual<typeof import('../features/song/save')>('../features/song/save');
+  return { ...actual, saveSong };
+});
 
 function deferred() {
   let resolve: (value: AskResult) => void = () => undefined;
@@ -22,6 +32,7 @@ function deferred() {
 afterEach(() => {
   cleanup();
   localStorage.removeItem(UI_LANG_KEY);
+  saveSong.mockClear();
 });
 
 async function chooseSpanish(user: ReturnType<typeof userEvent.setup>) {
@@ -48,6 +59,7 @@ describe('GuestPage', () => {
     expect(screen.getByText(/Hacienda El Sauce/)).toBeTruthy();
     expect(screen.queryByText(/Jardín El Ejemplo/)).toBeNull();
     expect(screen.getByLabelText('Your question')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Request a song' })).toBeTruthy();
     await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
@@ -141,6 +153,8 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('heading', { level: 1 });
+    expect(screen.getByRole('button', { name: 'EN' })).toHaveProperty('ariaPressed', 'true');
+    expect(screen.getByRole('heading', { name: 'Request a song' })).toBeTruthy();
     await chooseSpanish(user);
     for (const label of ['Horario', 'Lugar', 'Vestimenta', 'Parqueo', 'Regalos', 'Contactos']) {
       await user.click(screen.getByRole('button', { name: label }));
@@ -261,5 +275,66 @@ describe('GuestPage', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByLabelText('Tu pregunta')).toBeTruthy();
+  });
+
+  it('confirms a parsed dedication and falls back to an empty card', async () => {
+    const user = userEvent.setup();
+    const requestDedication = vi
+      .fn()
+      .mockResolvedValueOnce({
+        fields: {
+          title: 'Vivir mi vida',
+          artist: null,
+          dedicated_to: 'Karla',
+          message: 'she just got engaged',
+        },
+        route: 'device' as const,
+        fallbackReason: null,
+        parsed: true,
+      })
+      .mockResolvedValueOnce({
+        fields: { title: null, artist: null, dedicated_to: null, message: null },
+        route: 'cloud' as const,
+        fallbackReason: 'no_threshold' as const,
+        parsed: false,
+      });
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestDedication={requestDedication} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Request a song' });
+    await user.type(
+      screen.getByLabelText('Your request'),
+      'Play Vivir mi vida for my sister Karla, she just got engaged!',
+    );
+    await user.click(screen.getByRole('button', { name: 'Read request' }));
+    expect(await screen.findByText('On your phone')).toBeTruthy();
+    expect(screen.getByLabelText('Title')).toHaveProperty('value', 'Vivir mi vida');
+    expect(screen.getByLabelText('Who is it for?')).toHaveProperty('value', 'Karla');
+    expect(screen.getByLabelText('Message to read aloud')).toHaveProperty('value', 'she just got engaged');
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+    expect(saveSong).toHaveBeenCalledOnce();
+    expect(saveSong.mock.calls[0]?.[0]).toMatchObject({
+      slot: 1,
+      title: 'Vivir mi vida',
+      artist: null,
+      dedicated_to: 'Karla',
+      dedication_message: 'she just got engaged',
+      ambiguous: false,
+      raw_text: 'Play Vivir mi vida for my sister Karla, she just got engaged!',
+    });
+    expect(await screen.findByText('Song saved')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'ES' }));
+    await user.type(screen.getByLabelText('Tu pedido'), 'algo que no se lee');
+    await user.click(screen.getByRole('button', { name: 'Leer pedido' }));
+    expect(await screen.findByText('No pude leer el pedido. Completa los campos.')).toBeTruthy();
+    expect(screen.getByText('En la nube')).toBeTruthy();
+    expect(screen.getByLabelText('Título')).toHaveProperty('value', '');
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByLabelText('Tu pedido')).toBeTruthy();
   });
 });

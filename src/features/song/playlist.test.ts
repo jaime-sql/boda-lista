@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDjPlaylist, playlistToCsv } from './playlist';
+import { buildDjPlaylist, onlyDedications, playlistToCsv } from './playlist';
 import type { SavedSong } from './save';
 
 function song(overrides: Partial<SavedSong> = {}): SavedSong {
@@ -114,9 +114,60 @@ describe('buildDjPlaylist', () => {
 
     const csv = playlistToCsv(playlist);
     const lines = csv.split('\r\n');
-    expect(lines[0]).toBe('orden,energia,titulo,artista,pedidos,hogares,estado,texto_original');
-    expect(lines[1]).toBe('1,slow,A Puro Dolor,Son by Four,1,FAM-2,lista,"A puro dolor, lenta"');
-    expect(lines[2]).toBe('2,dance,Suavemente,Elvis Crespo,1,FAM-1,lista,Vivir mi vida de Marc Anthony');
-    expect(lines[3]).toBe(',sin_definir,,,1,FAM-3,revisar,"\'=SUM(1,2) ""esa canción"""');
+    expect(lines[0]).toBe(
+      'orden,energia,titulo,artista,pedidos,hogares,estado,texto_original,dedicated_to,dedication_message',
+    );
+    expect(lines[1]).toBe('1,slow,A Puro Dolor,Son by Four,1,FAM-2,lista,"A puro dolor, lenta",,');
+    expect(lines[2]).toBe('2,dance,Suavemente,Elvis Crespo,1,FAM-1,lista,Vivir mi vida de Marc Anthony,,');
+    expect(lines[3]).toBe(',sin_definir,,,1,FAM-3,revisar,"\'=SUM(1,2) ""esa canción""",,');
+  });
+
+  it('keeps each dedication under the song and can filter to those requests', () => {
+    const playlist = buildDjPlaylist([
+      song({
+        household_id: 'FAM-1',
+        title: 'Vivir mi vida',
+        artist: 'Marc Anthony',
+        energy: 'dance',
+        dedicated_to: 'Karla',
+        dedication_message: 'she just got engaged',
+      }),
+      song({
+        household_id: 'FAM-2',
+        title: 'Vivir mi vida',
+        artist: 'Marc Anthony',
+        energy: 'dance',
+        dedicated_to: 'Elena',
+        dedication_message: 'Feliz día',
+      }),
+      song({ household_id: 'FAM-3', title: 'Suavemente', artist: 'Elvis Crespo', energy: 'dance' }),
+      song({
+        household_id: 'FAM-4',
+        title: null,
+        artist: null,
+        energy: null,
+        ambiguous: true,
+        raw_text: 'la de siempre',
+        dedicated_to: 'Ana',
+        dedication_message: 'Para leer en voz alta',
+      }),
+    ]);
+
+    const dance = playlist.tracks.find((track) => track.title === 'Vivir mi vida');
+    expect(dance?.dedications).toEqual([
+      { dedicatedTo: 'Karla', message: 'she just got engaged' },
+      { dedicatedTo: 'Elena', message: 'Feliz día' },
+    ]);
+    expect(playlist.tracks.find((track) => track.title === 'Suavemente')?.dedications).toEqual([]);
+
+    const filtered = onlyDedications(playlist);
+    expect(filtered.tracks.map((track) => track.title)).toEqual(['Vivir mi vida']);
+    expect(filtered.ambiguous).toHaveLength(1);
+    expect(filtered.groups.map((group) => group.energy)).toEqual(['dance']);
+
+    const csv = playlistToCsv(playlist);
+    expect(csv).toContain('dedicated_to,dedication_message');
+    expect(csv).toContain('Karla;Elena,she just got engaged | Feliz día');
+    expect(csv).toContain('Ana,Para leer en voz alta');
   });
 });

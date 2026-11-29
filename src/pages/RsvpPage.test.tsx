@@ -167,6 +167,8 @@ describe('RsvpPage', () => {
     expect(saved).not.toHaveProperty('text');
 
     await user.type(screen.getByLabelText('Canción 1'), 'Vivir mi vida de Marc Anthony');
+    await user.type(screen.getAllByLabelText('¿Para quién?')[0]!, 'Karla');
+    await user.type(screen.getAllByLabelText('Mensaje')[0]!, 'Se acaba de comprometer');
     await user.type(screen.getByLabelText('Canción 3'), 'la de Marc Anthony');
     await user.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
 
@@ -179,6 +181,8 @@ describe('RsvpPage', () => {
       artist: 'Marc Anthony',
       energy: 'dance',
       ambiguous: false,
+      dedicated_to: 'Karla',
+      dedication_message: 'Se acaba de comprometer',
     });
     expect(saveSong.mock.calls[1]?.[0]).toMatchObject({
       household_id: 'FAM1',
@@ -188,7 +192,10 @@ describe('RsvpPage', () => {
       ambiguous: true,
       raw_text: 'la de Marc Anthony',
     });
+    expect(saveSong.mock.calls[1]?.[0]).not.toHaveProperty('dedicated_to');
     expect(screen.getByText('Vivir Mi Vida · Marc Anthony')).toBeTruthy();
+    expect(screen.getByText(/¿Para quién\? Karla/)).toBeTruthy();
+    expect(screen.getByText(/Se acaba de comprometer/)).toBeTruthy();
     expect(screen.getByText('“la de Marc Anthony” (Revisar)')).toBeTruthy();
     expect(screen.getByText('En tu teléfono')).toBeTruthy();
     expect(screen.getByText('En la nube')).toBeTruthy();

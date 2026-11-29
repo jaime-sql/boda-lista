@@ -21,6 +21,8 @@ test('guest mobile screenshot', async ({ page }) => {
   const heading = page.getByRole('heading', { level: 1 });
   await expect(heading).toContainText('Lucía Mendoza');
   await expect(page.getByText('Hacienda El Sauce')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'EN', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Request a song' })).toBeVisible();
 
   const englishLink = page.getByRole('link', { name: 'Add to calendar' });
   await expect(englishLink).toBeVisible();

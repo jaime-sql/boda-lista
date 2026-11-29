@@ -63,6 +63,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 .label{font-weight:var(--weight-semibold);font-size:var(--text-base)}
 .hint{font-size:var(--text-sm);color:var(--color-text-muted)}
 .input{min-height:var(--tap-comfy);width:100%;border:2px solid var(--color-border-strong);border-radius:var(--radius-md);background:var(--color-surface);padding:0 var(--space-4);font-size:var(--text-base);display:flex;align-items:center}
+.input::placeholder{color:var(--color-text-muted)}
 .input.placeholder{color:var(--color-text-muted)}
 textarea.input{padding:var(--space-4);line-height:var(--leading-normal)}
 

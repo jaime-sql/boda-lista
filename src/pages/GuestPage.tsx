@@ -5,7 +5,7 @@ import { useUiLang } from '../lib/uiLang';
 import type { FormEvent } from 'react';
 import { ask } from '../ai/hybrid';
 import { logSheetDecision } from '../ai/sheetLog';
-import type { AskContext, AskResult, Route } from '../ai/types';
+import type { AskContext, AskResult, FallbackReason, Route } from '../ai/types';
 import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import { Icon, Izote } from '../components/Icon';
 import { LangToggle } from '../components/LangToggle';
@@ -34,7 +34,11 @@ import {
   personName,
   venueLine,
   whatsAppUrl,
+  type UiLang,
 } from '../features/qa/sheetView';
+import { extractDedication, type DedicationAttempt } from '../features/song/dedication';
+import { saveSong, songHouseholdId, toSavedSong } from '../features/song/save';
+import { getSessionId } from '../lib/session';
 import { useOnline } from '../lib/useOnline';
 
 type Topic = ChipTopic;
@@ -89,6 +93,23 @@ const COPY = {
     later: 'Esa parte llega después.',
     sheetError: 'No se pudo abrir la hoja de la boda.',
     ready: 'Respuesta lista',
+    songTitle: 'Pide una canción',
+    songHint: 'Escribe la canción y, si quieres, a quién se la dedicas.',
+    songPlaceholder: 'Pon Vivir mi vida para mi hermana Karla, ¡se acaba de comprometer!',
+    songLabel: 'Tu pedido',
+    songSend: 'Leer pedido',
+    songReading: 'Leyendo el pedido…',
+    songConfirm: 'Confirma la canción',
+    songTitleField: 'Título',
+    songArtistField: 'Artista',
+    songFor: '¿Para quién?',
+    songMessage: 'Mensaje para leer en voz alta',
+    songSave: 'Guardar pedido',
+    songSaving: 'Guardando…',
+    songCancel: 'Cancelar',
+    songEmpty: 'No pude leer el pedido. Completa los campos.',
+    songSaved: 'Canción guardada',
+    songNeed: 'Escribe al menos el título, el artista o la dedicatoria.',
   },
   en: {
     eyebrow: 'We are getting married',
@@ -130,6 +151,23 @@ const COPY = {
     later: 'That part comes later.',
     sheetError: 'The wedding sheet could not be opened.',
     ready: 'Answer ready',
+    songTitle: 'Request a song',
+    songHint: 'Type the song and, if you want, who it is for.',
+    songPlaceholder: 'Play Vivir mi vida for my sister Karla, she just got engaged!',
+    songLabel: 'Your request',
+    songSend: 'Read request',
+    songReading: 'Reading the request…',
+    songConfirm: 'Confirm the song',
+    songTitleField: 'Title',
+    songArtistField: 'Artist',
+    songFor: 'Who is it for?',
+    songMessage: 'Message to read aloud',
+    songSave: 'Save request',
+    songSaving: 'Saving…',
+    songCancel: 'Cancel',
+    songEmpty: 'Could not read that request. Fill in the fields.',
+    songSaved: 'Song saved',
+    songNeed: 'Enter a title, an artist, or a dedication.',
   },
 } as const;
 
@@ -145,8 +183,21 @@ type ChatTurn = {
   offline?: boolean;
 };
 
+type SongDraft = {
+  source: string;
+  title: string;
+  artist: string;
+  dedicatedTo: string;
+  message: string;
+  route: Route | null;
+  fallbackReason: FallbackReason | null;
+  parsed: boolean;
+  offline?: boolean;
+};
+
 type GuestPageProps = {
   requestAnswer?: (prompt: string, context: AskContext) => Promise<AskResult>;
+  requestDedication?: (text: string, lang: UiLang) => Promise<DedicationAttempt>;
 };
 
 function refusalPhrase(text: string): string | null {
@@ -160,7 +211,7 @@ function isUnknownAnswer(text: string): boolean {
   return refusalPhrase(text) !== null;
 }
 
-export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
+export function GuestPage({ requestAnswer = ask, requestDedication = extractDedication }: GuestPageProps) {
   const online = useOnline();
   const navigate = useNavigate();
   const publish = useToast();
@@ -174,6 +225,9 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
   const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
   const [failed, setFailed] = useState(false);
   const [device, setDevice] = useState<DeviceAvailability | null>(null);
+  const [songText, setSongText] = useState('');
+  const [songBusy, setSongBusy] = useState(false);
+  const [songDraft, setSongDraft] = useState<SongDraft | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -251,6 +305,82 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void submit(question, null);
+  }
+
+  async function readSongRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = songText.trim();
+    if (!trimmed || songBusy) return;
+    setSongBusy(true);
+    setFailed(false);
+    try {
+      const attempt = await requestDedication(trimmed, lang);
+      setSongDraft({
+        source: trimmed,
+        title: attempt.fields.title ?? '',
+        artist: attempt.fields.artist ?? '',
+        dedicatedTo: attempt.fields.dedicated_to ?? '',
+        message: attempt.fields.message ?? '',
+        route: attempt.offline ? null : attempt.route,
+        fallbackReason: attempt.fallbackReason,
+        parsed: attempt.parsed,
+        offline: attempt.offline,
+      });
+    } catch (caught) {
+      logGuestFailure(caught);
+      setSongDraft({
+        source: trimmed,
+        title: '',
+        artist: '',
+        dedicatedTo: '',
+        message: '',
+        route: null,
+        fallbackReason: null,
+        parsed: false,
+        offline: !online && device !== 'available',
+      });
+    } finally {
+      setSongBusy(false);
+    }
+  }
+
+  async function confirmSong() {
+    if (!songDraft || songBusy) return;
+    const title = songDraft.title.trim();
+    const artist = songDraft.artist.trim();
+    const dedicatedTo = songDraft.dedicatedTo.trim();
+    const message = songDraft.message.trim();
+    if (!title && !artist && !dedicatedTo && !message) {
+      publish({ title: copy.songNeed });
+      return;
+    }
+    setSongBusy(true);
+    setFailed(false);
+    try {
+      await saveSong(
+        toSavedSong(
+          songHouseholdId(getSessionId()),
+          1,
+          {
+            title: title || null,
+            artist: artist || null,
+            energy: null,
+            ambiguous: title.length === 0,
+            confidence: 0,
+          },
+          songDraft.source,
+          { dedicated_to: dedicatedTo || null, dedication_message: message || null },
+        ),
+      );
+      setSongDraft(null);
+      setSongText('');
+      publish({ title: copy.songSaved });
+    } catch (caught) {
+      logGuestFailure(caught);
+      setFailed(true);
+    } finally {
+      setSongBusy(false);
+    }
   }
 
   function answerChip(topic: Topic) {
@@ -409,6 +539,100 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
           </div>
         ) : null}
       </main>
+      <section className="g-song card" aria-labelledby="song-request-title">
+        <h2 id="song-request-title">{copy.songTitle}</h2>
+        <p className="hint">{copy.songHint}</p>
+        {songDraft ? (
+          <form
+            className="stack gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void confirmSong();
+            }}
+          >
+            <h3>{copy.songConfirm}</h3>
+            {songDraft.parsed ? null : (
+              <p className="hint" role="status">
+                {copy.songEmpty}
+              </p>
+            )}
+            {songDraft.offline ? (
+              <OfflineBadge lang={lang} />
+            ) : songDraft.route ? (
+              <RouteBadge route={songDraft.route} lang={lang} />
+            ) : null}
+            {songDraft.fallbackReason === 'offline_no_threshold' ? (
+              <p className="unsure-label">{UNSURE_LABEL}</p>
+            ) : null}
+            <label htmlFor="song-title">{copy.songTitleField}</label>
+            <input
+              id="song-title"
+              className="input"
+              maxLength={120}
+              value={songDraft.title}
+              disabled={songBusy}
+              onChange={(event) => setSongDraft({ ...songDraft, title: event.target.value })}
+            />
+            <label htmlFor="song-artist">{copy.songArtistField}</label>
+            <input
+              id="song-artist"
+              className="input"
+              maxLength={120}
+              value={songDraft.artist}
+              disabled={songBusy}
+              onChange={(event) => setSongDraft({ ...songDraft, artist: event.target.value })}
+            />
+            <label htmlFor="song-for">{copy.songFor}</label>
+            <input
+              id="song-for"
+              className="input"
+              maxLength={80}
+              value={songDraft.dedicatedTo}
+              disabled={songBusy}
+              onChange={(event) => setSongDraft({ ...songDraft, dedicatedTo: event.target.value })}
+            />
+            <label htmlFor="song-message">{copy.songMessage}</label>
+            <textarea
+              id="song-message"
+              className="input"
+              maxLength={280}
+              value={songDraft.message}
+              disabled={songBusy}
+              onChange={(event) => setSongDraft({ ...songDraft, message: event.target.value })}
+            />
+            <div className="g-song-actions">
+              <button type="submit" className="btn btn-primary btn-block" disabled={songBusy}>
+                {songBusy ? copy.songSaving : copy.songSave}
+              </button>
+              <button
+                type="button"
+                className="btn btn-quiet btn-block"
+                disabled={songBusy}
+                onClick={() => setSongDraft(null)}
+              >
+                {copy.songCancel}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form className="stack gap-3" onSubmit={(event) => void readSongRequest(event)}>
+            <label htmlFor="song-request">{copy.songLabel}</label>
+            <textarea
+              id="song-request"
+              className="input"
+              required
+              maxLength={500}
+              value={songText}
+              placeholder={copy.songPlaceholder}
+              disabled={songBusy}
+              onChange={(event) => setSongText(event.target.value)}
+            />
+            <button type="submit" className="btn btn-primary btn-block" disabled={songBusy || songText.trim().length === 0}>
+              {songBusy ? copy.songReading : copy.songSend}
+            </button>
+          </form>
+        )}
+      </section>
       <section className="g-quick">
         <h2>{copy.quick}</h2>
         <div className="row wrap gap-2">

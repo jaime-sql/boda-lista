@@ -1,9 +1,16 @@
 import { AgentPlatformBackend, getAI, getGenerativeModel, InferenceMode } from 'firebase/ai';
 import { probeDeviceModel, type DeviceAvailability } from './device';
 import { OFFLINE_NO_MODEL } from '../lib/guestFailure';
-import { classifyFallback, cloudModelName, normalizeConfidence, ON_DEVICE_MODEL_NAME, planRoute } from './fallback';
+import {
+  classifyFallback,
+  cloudModelName,
+  normalizeConfidence,
+  ON_DEVICE_MODEL_NAME,
+  planRoute,
+  routeFromInference,
+} from './fallback';
 import { thresholdsFor } from '../config/confidence';
-import type { AskContext, AskResult, Feature, PromptLog } from './types';
+import type { AskContext, AskResult, FallbackReason, Feature, PromptLog, Route } from './types';
 import { FEATURES } from './types';
 import { rememberPromptLog } from '../debug/sessionLog';
 import { getFirebaseApp, getOnDeviceFirebaseApp } from '../firebase/client';
@@ -285,6 +292,39 @@ async function answerOffline(prompt: string, context: AskContext): Promise<AskRe
   return answerOnDevice(prompt, context);
 }
 
+function preferOnDeviceSettlement(input: {
+  online: boolean;
+  inferenceSource: string | undefined;
+  deviceStatus: DeviceAvailability;
+  inputChars: number;
+  confidence: number | null;
+  high: number | null;
+  cloudCutoff: number | null;
+}): { mode: 'prefer_on_device'; route: Route; reason: FallbackReason } {
+  const route = routeFromInference(input.inferenceSource, input.deviceStatus);
+  const noThreshold = input.high === null || input.cloudCutoff === null;
+  if (route === 'device') {
+    return {
+      mode: 'prefer_on_device',
+      route,
+      reason: !input.online && noThreshold ? 'offline_no_threshold' : null,
+    };
+  }
+  return {
+    mode: 'prefer_on_device',
+    route: 'cloud',
+    reason: noThreshold
+      ? 'no_threshold'
+      : classifyFallback({
+          route: 'cloud',
+          deviceStatus: input.deviceStatus,
+          inputChars: input.inputChars,
+          confidence: input.confidence,
+          cloudCutoff: input.cloudCutoff,
+        }),
+  };
+}
+
 export async function ask(prompt: string, context: AskContext): Promise<AskResult> {
   if (!isFeature(context.feature)) {
     throw new Error('feature-invalid');
@@ -328,8 +368,10 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
           }),
     };
   }
-  const mode =
-    plan.mode === 'only_in_cloud'
+  const preferDevice = context.preferOnDevice === true && context.forceCloud !== true;
+  const mode = preferDevice
+    ? InferenceMode.PREFER_ON_DEVICE
+    : plan.mode === 'only_in_cloud'
       ? InferenceMode.ONLY_IN_CLOUD
       : plan.mode === 'only_on_device'
         ? InferenceMode.ONLY_ON_DEVICE
@@ -371,6 +413,17 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
         route: 'cloud',
         reason: noThreshold ? 'no_threshold' : settled.reason,
       };
+    }
+    if (preferDevice) {
+      settled = preferOnDeviceSettlement({
+        online,
+        inferenceSource: result.response.inferenceSource,
+        deviceStatus,
+        inputChars,
+        confidence,
+        high: thresholds.high,
+        cloudCutoff: thresholds.cloud_cutoff,
+      });
     }
     const route = settled.route;
     const fallbackReason = settled.reason;
