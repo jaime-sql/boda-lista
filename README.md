@@ -2,7 +2,7 @@
 
 Boda Lista helps a couple run their wedding from a desktop Chrome web app. Feature 1 is a guest question page: an invitee asks about the schedule, dress code, venue, parking, gifts, or contacts, and the answer has to come from the wedding sheet. Feature 2 is RSVP at `/rsvp`: the guest pastes a WhatsApp-style reply in Spanish or English, hybrid inference extracts the schema fields, and the guest confirms the card before it is saved.
 
-The app is a `#BuildHybridAI` 2026 entry. Prompts go through Firebase AI Logic hybrid inference. Chrome uses Gemini Nano on the device when that model is available, and the same call falls back to the cloud Gemini model when it is not.
+The app is a `#BuildHybridAI` 2026 entry. Prompts go through Firebase AI Logic hybrid inference. Chrome uses Gemini Nano on the device when that model is available, and the same call falls back to the cloud Gemini model when it is not. Cloud calls use the Agent Platform Gemini API (formerly Vertex AI) so they bill against the project's GCP credits. The location is `VITE_VERTEX_LOCATION`, default `global`, which is where `evals/vertex_gemini.py` runs `gemini-3.5-flash-lite`.
 
 The interface is Spanish first and also accepts English questions. Direction A, Izote y Barro, lives in `src/styles/tokens.css` and `src/styles/tokens.json`.
 
@@ -49,6 +49,8 @@ Each call writes one `prompt_logs` document. The document stores sizes and routi
 | `lang` | `es` or `en` on every new row. Typed guest questions use the detected question language. Chips and RSVP use the page locale. Rules still accept older rows that omit it. |
 | `session_id` | Random id stored in the browser |
 | `edited_by_guest` | RSVP rows only. `false` when the log is written, then `true` in this browser's debug panel if the guest changes the card before sending. |
+| `outcome` | `ok` when the call or sheet answer finished, `error` when inference threw. Older rows omit it. |
+| `error_code` | Optional on `error` rows. A short status or SDK code such as `429`. The error message is not stored. |
 
 Cloud fallback reasons: `no_model` when Gemini Nano is not available, `long_input` when the prompt is over 8000 characters, and `low_confidence` when a numeric `cloud_cutoff` is set and the caller passes a confidence below it. If `high` or `cloud_cutoff` is null, there is no band: online answers use the cloud model with reason `no_threshold`, and offline answers use Gemini Nano with reason `offline_no_threshold` and the label "Respuesta poco segura". A device route with an active threshold stores a null reason.
 
@@ -125,7 +127,7 @@ The guest build needs these repository secrets. The workflow injects them as `VI
 - `VITE_FIREBASE_APP_ID`
 - `VITE_APPCHECK_SITE_KEY` — the reCAPTCHA Enterprise site key from Firebase App Check
 
-Before `npm run build`, the deploy workflow prints a `::warning::` annotation with the names of any of those variables that are still empty. It does not print values, and it does not fail the build. Optional build secrets, used when present: `VITE_FIREBASE_MEASUREMENT_ID` and `VITE_GEMINI_CLOUD_MODEL`.
+Before `npm run build`, the deploy workflow prints a `::warning::` annotation with the names of any of those variables that are still empty. It does not print values, and it does not fail the build. Optional build secrets, used when present: `VITE_FIREBASE_MEASUREMENT_ID`, `VITE_GEMINI_CLOUD_MODEL`, and `VITE_VERTEX_LOCATION`. If `VITE_VERTEX_LOCATION` is absent, the build keeps the default location `global`.
 
 ## Firestore setup
 
@@ -146,6 +148,7 @@ Create the Firestore database (Production mode, `nam5`). Grant the deploy servic
 | `VITE_APPCHECK_DEBUG_TOKEN` | Local App Check debug token, or `true` |
 | `VITE_USE_EMULATORS` | `true` to use Auth and Firestore emulators |
 | `VITE_GEMINI_CLOUD_MODEL` | Optional. Default `gemini-3.5-flash-lite` |
+| `VITE_VERTEX_LOCATION` | Optional. Agent Platform (Vertex) location. Default `global` |
 | `VITE_ENABLE_DEBUG` | Preview builds only. Leave unset in production |
 
 ## Design tokens

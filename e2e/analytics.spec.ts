@@ -3,7 +3,7 @@ import type { LangCell, Rollup, RollupCell, RollupWindow } from '../src/features
 
 const NOW = new Date();
 
-function cell(over: Partial<RollupCell>): RollupCell {
+function cell(over: Partial<RollupCell> = {}): RollupCell {
   return {
     n: 0,
     device_count: 0,
@@ -16,10 +16,18 @@ function cell(over: Partial<RollupCell>): RollupCell {
     offline_no_threshold: 0,
     sheet_answers: 0,
     ...over,
+    errors: over.errors ?? 0,
   };
 }
 
-const langCell: LangCell = { ai_rows: 0, device_share: null, latency_p50_ms: null, latency_p95_ms: null, sheet_answers: 0 };
+const langCell: LangCell = {
+  ai_rows: 0,
+  device_share: null,
+  latency_p50_ms: null,
+  latency_p95_ms: null,
+  sheet_answers: 0,
+  errors: 0,
+};
 
 const total = cell({
   n: 52,
@@ -35,6 +43,7 @@ const total = cell({
   model_mix: { 'model-x': 52 },
   offline_no_threshold: 4,
   sheet_answers: 8,
+  errors: 3,
 });
 
 const window_: RollupWindow = {
@@ -44,7 +53,11 @@ const window_: RollupWindow = {
     rsvp: cell({ n: 10, device_count: 0, cloud_count: 10, device_share: null }),
     song: cell({}),
   },
-  by_lang: { es: langCell, en: langCell, unknown: langCell },
+  by_lang: {
+    es: { ...langCell, errors: 2 },
+    en: { ...langCell, errors: 1 },
+    unknown: langCell,
+  },
 };
 
 const rollup: Rollup = {
@@ -69,6 +82,7 @@ test('analytics panel shows the saved copy on a phone without horizontal overflo
   await expect(page.getByText('Llamadas a la nube ahorradas')).toBeVisible();
   await expect(page.getByText('Sin conexión, sin umbral')).toBeVisible();
   await expect(page.getByText(/Copia guardada del/)).toBeVisible();
+  await expect(page.getByText('Errores / Errors: 3 · es 2 · en 1')).toBeVisible();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

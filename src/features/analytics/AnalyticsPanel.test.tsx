@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PromptLog, Route } from '../../ai/types';
-import { AnalyticsPanel, FEW_DATA, formatLatency, formatPercent } from './AnalyticsPanel';
+import { AnalyticsPanel, FEW_DATA, formatErrorCount, formatLatency, formatPercent } from './AnalyticsPanel';
 import { buildRollup } from './rollup';
 
 const { fetchAllLogs } = vi.hoisted(() => ({ fetchAllLogs: vi.fn<() => Promise<PromptLog[]>>() }));
@@ -78,6 +78,36 @@ describe('AnalyticsPanel', () => {
     expect(screen.getByText('El texto era muy largo')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Descargar rollup.json/ })).toBeTruthy();
     expect(screen.queryByText('Confianza baja, bajo el umbral de cada función')).toBeNull();
+    expect(screen.getByText('Errores / Errors: 0')).toBeTruthy();
+  });
+
+  it('shows failed calls beside the metrics and leaves them out of the percentages', async () => {
+    fetchAllLogs.mockResolvedValue([
+      ...logs(30, { route: 'device', lang: 'es' }),
+      ...logs(10, { route: 'cloud', fallback_reason: 'no_model', lang: 'en' }),
+      ...logs(4, {
+        route: 'cloud',
+        fallback_reason: 'no_model',
+        outcome: 'error',
+        output_chars: 0,
+        latency_ms: 20_000,
+        lang: 'es',
+      }),
+      ...logs(2, { route: 'device', output_chars: 0, latency_ms: 20_000, lang: 'en' }),
+    ]);
+    renderPanel();
+    expect(await screen.findByText('75 %')).toBeTruthy();
+    expect(screen.getByText('de 40 respuestas con IA')).toBeTruthy();
+    expect(screen.getByText('Errores / Errors: 6 · es 4 · en 2')).toBeTruthy();
+    expect(screen.queryByText('20.0 s')).toBeNull();
+    const view = buildRollup(
+      [
+        ...logs(1, { route: 'device', lang: 'es', outcome: 'error', output_chars: 4 }),
+        ...logs(1, { route: 'cloud', lang: 'en', output_chars: 0 }),
+      ],
+      NOW,
+    ).windows.all;
+    expect(formatErrorCount(view)).toBe('Errores / Errors: 2 · es 1 · en 1');
   });
 
   it('shows the few-data text instead of a percentage under the minimum sample', async () => {

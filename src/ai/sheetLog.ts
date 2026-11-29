@@ -23,6 +23,7 @@ export function sheetPromptLog(
     confidence: null,
     lang,
     session_id: sessionId,
+    outcome: 'ok',
   };
 }
 

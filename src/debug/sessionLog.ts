@@ -20,6 +20,16 @@ function asFeature(value: unknown): Feature | null {
   return null;
 }
 
+const ERROR_CODE = /^[A-Za-z0-9_.:-]{1,32}$/;
+
+function asOutcome(value: unknown): 'ok' | 'error' | undefined {
+  return value === 'ok' || value === 'error' ? value : undefined;
+}
+
+function asErrorCode(value: unknown): string | undefined {
+  return typeof value === 'string' && ERROR_CODE.test(value) ? value : undefined;
+}
+
 function asFallback(value: unknown): FallbackReason | undefined {
   if (value === null) return null;
   if (
@@ -56,6 +66,8 @@ function sanitize(value: unknown): LocalPromptLog | null {
   if (confidence !== null && typeof confidence !== 'number') return null;
   if ('lang' in raw && raw.lang !== 'es' && raw.lang !== 'en') return null;
   if ('edited_by_guest' in raw && typeof raw.edited_by_guest !== 'boolean') return null;
+  const outcome = asOutcome(raw.outcome);
+  const errorCode = asErrorCode(raw.error_code);
   return {
     id: raw.id,
     ts: raw.ts,
@@ -70,6 +82,8 @@ function sanitize(value: unknown): LocalPromptLog | null {
     session_id: raw.session_id,
     ...(raw.lang === 'es' || raw.lang === 'en' ? { lang: raw.lang } : {}),
     ...(typeof raw.edited_by_guest === 'boolean' ? { edited_by_guest: raw.edited_by_guest } : {}),
+    ...(outcome ? { outcome } : {}),
+    ...(errorCode ? { error_code: errorCode } : {}),
   };
 }
 

@@ -12,6 +12,7 @@ interface ImportMetaEnv {
   readonly VITE_APPCHECK_DEBUG_TOKEN?: string;
   readonly VITE_USE_EMULATORS?: string;
   readonly VITE_GEMINI_CLOUD_MODEL?: string;
+  readonly VITE_VERTEX_LOCATION?: string;
   readonly VITE_ENABLE_DEBUG?: string;
   readonly VITE_E2E?: string;
 }

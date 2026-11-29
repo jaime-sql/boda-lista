@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FallbackReason, PromptLog, Route } from '../../ai/types';
-import { buildRollup, isRollup, percentile } from './rollup';
+import { buildRollup, isPromptError, isRollup, percentile } from './rollup';
 
 const NOW = new Date('2026-11-27T12:00:00.000Z');
 
@@ -133,6 +133,103 @@ describe('buildRollup', () => {
     expect(rollup.windows.all.total.n).toBe(0);
     expect(rollup.windows.all.total.device_share).toBeNull();
     expect(rollup.windows.all.total.offline_no_threshold).toBe(0);
+    expect(rollup.windows.all.total.errors).toBe(0);
+    expect(rollup.windows.all.by_lang.unknown.errors).toBe(0);
+  });
+
+  it('keeps error rows out of every metric and counts them overall and per language', () => {
+    const logs = [
+      ...many(20, () => row({ route: 'device', lang: 'es', latency_ms: 100, outcome: 'ok' })),
+      ...many(20, () => row({ route: 'cloud', lang: 'en', fallback_reason: 'no_model', latency_ms: 800, outcome: 'ok' })),
+      ...many(5, () =>
+        row({
+          route: 'cloud',
+          lang: 'es',
+          fallback_reason: 'no_model',
+          latency_ms: 50_000,
+          outcome: 'error',
+          output_chars: 80,
+          error_code: '429',
+        }),
+      ),
+      ...many(3, () =>
+        row({
+          route: 'sheet',
+          lang: 'en',
+          outcome: 'error',
+          output_chars: 12,
+          model: null,
+        }),
+      ),
+      ...many(2, () =>
+        row({
+          route: 'device',
+          fallback_reason: 'offline_no_threshold',
+          outcome: 'error',
+          latency_ms: 50_000,
+        }),
+      ),
+    ];
+    const rollup = buildRollup(logs, NOW);
+    const { total, by_lang, by_feature } = rollup.windows.all;
+    expect(rollup.row_count).toBe(50);
+    expect(total.n).toBe(40);
+    expect(total.device_count).toBe(20);
+    expect(total.cloud_count).toBe(20);
+    expect(total.device_share).toBeCloseTo(0.5);
+    expect(total.cloud_calls_saved).toBe(20);
+    expect(total.sheet_answers).toBe(0);
+    expect(total.offline_no_threshold).toBe(0);
+    expect(total.model_mix).toEqual({ 'gemini-nano': 20, 'gemini-3.5-flash-lite': 20 });
+    expect(total.fallback_reasons.no_model).toBe(20);
+    expect(total.latency_ms.device).toEqual({ p50: 100, p95: 100, n: 20 });
+    expect(total.latency_ms.cloud.p95).toBe(800);
+    expect(total.errors).toBe(10);
+    expect(by_lang.es.ai_rows).toBe(20);
+    expect(by_lang.es.errors).toBe(5);
+    expect(by_lang.es.device_share).toBe(1);
+    expect(by_lang.es.latency_p95_ms).toBe(100);
+    expect(by_lang.en.ai_rows).toBe(20);
+    expect(by_lang.en.sheet_answers).toBe(0);
+    expect(by_lang.en.errors).toBe(3);
+    expect(by_lang.unknown.errors).toBe(2);
+    expect(by_lang.unknown.ai_rows).toBe(0);
+    expect(by_feature.guest_question.errors).toBe(10);
+    expect(by_feature.guest_question.n).toBe(40);
+    expect(rollup.windows.last_24h.total.errors).toBe(10);
+  });
+
+  it('treats legacy rows with no outcome and output_chars 0 as errors, and keeps explicit ok rows', () => {
+    const legacyOk = row({ route: 'device', output_chars: 12 });
+    const legacyEmpty = row({ route: 'cloud', fallback_reason: 'no_model', output_chars: 0, latency_ms: 9_000 });
+    const emptyButOk = row({ route: 'device', outcome: 'ok', output_chars: 0, latency_ms: 40 });
+    const flagged = row({ route: 'sheet', outcome: 'error', output_chars: 30, model: null, lang: 'es' });
+    expect(isPromptError(legacyOk)).toBe(false);
+    expect(isPromptError(legacyEmpty)).toBe(true);
+    expect(isPromptError(emptyButOk)).toBe(false);
+    expect(isPromptError(flagged)).toBe(true);
+
+    const logs = [
+      ...many(19, () => row({ route: 'device', outcome: 'ok' })),
+      emptyButOk,
+      ...many(4, () => row({ route: 'cloud', fallback_reason: 'no_threshold', output_chars: 0, lang: 'en' })),
+      flagged,
+      ...many(6, () => row({ route: 'sheet', lang: 'es' })),
+    ];
+    const { total, by_lang } = buildRollup(logs, NOW).windows.all;
+    expect(total.n).toBe(20);
+    expect(total.device_count).toBe(20);
+    expect(total.cloud_count).toBe(0);
+    expect(total.device_share).toBe(1);
+    expect(total.sheet_answers).toBe(6);
+    expect(total.errors).toBe(5);
+    expect(total.latency_ms.device.n).toBe(20);
+    expect(by_lang.en.errors).toBe(4);
+    expect(by_lang.en.ai_rows).toBe(0);
+    expect(by_lang.es.errors).toBe(1);
+    expect(by_lang.es.sheet_answers).toBe(6);
+    expect(by_lang.unknown.ai_rows).toBe(20);
+    expect(by_lang.unknown.sheet_answers).toBe(0);
   });
 
   it('ignores cloud rows whose reason is not a cloud reason', () => {

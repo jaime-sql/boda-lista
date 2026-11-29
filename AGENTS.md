@@ -24,6 +24,7 @@ Instructions for AI coding agents working in `jaime-sql/boda-lista`.
   - Every AI call in the app goes through Firebase AI Logic (`ask()`), never bypassing it or calling third-party hosted LLM APIs directly.
   - On-device model: Gemini Nano via Chrome Prompt API (`window.LanguageModel`). Never add a force-on-device override.
   - Cloud fallback model: `gemini-3.5-flash-lite` (or `VITE_GEMINI_CLOUD_MODEL`).
+  - Cloud backend: Agent Platform Gemini API (`AgentPlatformBackend` in `firebase` 13; `VertexAIBackend` was removed). Location is `VITE_VERTEX_LOCATION`, default `global` (the only location `evals/vertex_gemini.py` allows, and where `gemini-3.5-flash-lite` is served).
   - Always show the truthful route badge (`RouteBadge`: **En tu teléfono** / **En la nube**, or **De la ficha de la boda** / **From the wedding info** for `route: "sheet"`).
 - **Canonical feature keys (no alias maps anywhere):**
   - Always use the exact `data/schema.json` task keys: `guest_question`, `rsvp`, `song` (`src/ai/types.ts`, `src/config/config.json`, `firestore.rules`).
@@ -40,7 +41,7 @@ Instructions for AI coding agents working in `jaime-sql/boda-lista`.
     - Spanish (`UNKNOWN_ANSWER`): `No tengo esa información, pregúntale a los novios`
     - English (`UNKNOWN_ANSWER_EN`): `I don't have that information, ask the couple`
 - **Privacy & Firestore (`firestore.rules`, `src/firebase/logs.ts`):**
-  - `prompt_logs` stores only telemetry (`ts`, `feature`, `route`, `fallback_reason`, `latency_ms`, `input_chars`, `output_chars`, `model`, `confidence`, `session_id`, optional `lang`, optional `edited_by_guest`) — never question text, model answers, raw RSVP messages, or guest names.
+  - `prompt_logs` stores only telemetry (`ts`, `feature`, `route`, `fallback_reason`, `latency_ms`, `input_chars`, `output_chars`, `model`, `confidence`, `session_id`, optional `lang`, optional `edited_by_guest`, optional `outcome` `ok`|`error`, optional `error_code`) — never question text, model answers, raw RSVP messages, guest names, or error messages. `outcome: error` rows, and legacy rows with no `outcome` and `output_chars === 0`, stay out of analytics metrics and are counted as errors.
   - `rsvps` stores extracted fields (`household_id`, `attending`, `party_size`, `meal_restrictions`, `kids_count`, `needs_ride`, `ambiguous`, `edited`, `ts`) — never the raw message or guest names.
   - `songs` stores song requests (`household_id`, `slot` 1–3, `title`, `artist`, `energy`, `ambiguous`, `raw_text`, `ts`) — append-only `create` and authenticated organizer `read`.
   - All committed data in `data/` is synthetic (`data/wedding_info.json`: Lucía Mendoza & Andrés Solís, Hacienda El Sauce, Santa Tecla, `2026-12-12`). Never put real guest PII in the repo or public demo unless consented.

@@ -5,14 +5,20 @@ const mocks = vi.hoisted(() => {
   const generateContent = vi.fn();
   const initializeDeviceModel = vi.fn(() => Promise.resolve());
   const getGenerativeModel = vi.fn(() => ({ generateContent, initializeDeviceModel }));
+  const getAI = vi.fn((_app: unknown, _options?: { backend?: { location?: string } }) => ({}));
   const addDoc = vi.fn(async (_ref: unknown, _data?: Record<string, unknown>) => ({ id: 'doc-1' }));
-  return { generateContent, initializeDeviceModel, getGenerativeModel, addDoc };
+  return { generateContent, initializeDeviceModel, getGenerativeModel, getAI, addDoc };
 });
 
 vi.mock('firebase/ai', () => ({
-  getAI: vi.fn(() => ({})),
+  getAI: mocks.getAI,
   getGenerativeModel: mocks.getGenerativeModel,
-  GoogleAIBackend: class GoogleAIBackend {},
+  AgentPlatformBackend: class AgentPlatformBackend {
+    readonly location: string;
+    constructor(location = 'global') {
+      this.location = location;
+    }
+  },
   InferenceMode: {
     PREFER_ON_DEVICE: 'prefer_on_device',
     ONLY_ON_DEVICE: 'only_on_device',
@@ -36,8 +42,8 @@ vi.mock('../firebase/client', () => ({
   getFirestoreDb: vi.fn(() => ({ name: 'db' })),
 }));
 
-import { getGenerativeModel, InferenceMode } from 'firebase/ai';
-import { ask } from './hybrid';
+import { AgentPlatformBackend, getGenerativeModel, InferenceMode } from 'firebase/ai';
+import { ask, promptErrorCode, vertexLocation } from './hybrid';
 
 const PROMPT = 'SECRET_PROMPT_TEXT';
 const ANSWER = 'SECRET_ANSWER_TEXT';
@@ -53,6 +59,25 @@ function setDevice(status: string | null) {
 function setOnline(online: boolean) {
   Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });
 }
+
+describe('vertex location', () => {
+  it('defaults to the dev-eval location and trims an override', () => {
+    expect(vertexLocation(undefined)).toBe('global');
+    expect(vertexLocation('')).toBe('global');
+    expect(vertexLocation('   ')).toBe('global');
+    expect(vertexLocation('  europe-west4  ')).toBe('europe-west4');
+  });
+
+  it('keeps only a status or SDK code, never the error message', () => {
+    expect(promptErrorCode(Object.assign(new Error('prepayment credits are depleted'), { customErrorData: { status: 429 } }))).toBe(
+      '429',
+    );
+    expect(promptErrorCode({ status: 503 })).toBe('503');
+    expect(promptErrorCode({ code: 'ai/request-error' })).toBe('request-error');
+    expect(promptErrorCode(new Error('429 prepayment credits are depleted'))).toBeUndefined();
+    expect(promptErrorCode({ code: 'guest said the venue name' })).toBeUndefined();
+  });
+});
 
 describe('ask', () => {
   beforeEach(() => {
@@ -80,6 +105,10 @@ describe('ask', () => {
 
     const result = await ask(PROMPT, { feature: 'guest_question', system: 'sistema' });
 
+    expect(mocks.getAI).toHaveBeenCalledWith(expect.anything(), {
+      backend: expect.any(AgentPlatformBackend),
+    });
+    expect(mocks.getAI.mock.calls[0]?.[1]?.backend).toMatchObject({ location: 'global' });
     expect(getGenerativeModel).toHaveBeenCalledWith(expect.anything(), {
       mode: InferenceMode.ONLY_IN_CLOUD,
       inCloudParams: { model: 'gemini-3.5-flash-lite' },
@@ -96,6 +125,7 @@ describe('ask', () => {
       'input_chars',
       'latency_ms',
       'model',
+      'outcome',
       'output_chars',
       'route',
       'session_id',
@@ -106,6 +136,8 @@ describe('ask', () => {
     expect(payload.fallback_reason).toBe('no_threshold');
     expect(payload.confidence).toBeNull();
     expect(payload.model).toBe('gemini-3.5-flash-lite');
+    expect(payload.outcome).toBe('ok');
+    expect(payload).not.toHaveProperty('error_code');
     expect(payload.output_chars).toBe(ANSWER.length);
     expect(payload.input_chars).toBe(`sistema\n\n${PROMPT}`.length);
     expect(String(payload.ts)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
@@ -155,11 +187,24 @@ describe('ask', () => {
     expect(result.text).toBe(ANSWER);
     expect(getLastPromptLog()).toBeNull();
 
-    mocks.generateContent.mockRejectedValueOnce(new Error('boom'));
     mocks.addDoc.mockResolvedValueOnce({ id: 'doc-err' });
-    await expect(ask(PROMPT, { feature: 'guest_question' })).rejects.toThrow('boom');
-    expect(mocks.addDoc.mock.calls.at(-1)?.[1]).toMatchObject({ output_chars: 0 });
-    expect(JSON.stringify(mocks.addDoc.mock.calls.at(-1)?.[1])).not.toContain(PROMPT);
+    const failure = Object.assign(new Error(`boom ${PROMPT}`), { customErrorData: { status: 429 } });
+    mocks.generateContent.mockRejectedValueOnce(failure);
+    await expect(ask(PROMPT, { feature: 'guest_question' })).rejects.toThrow(failure);
+    const failed = mocks.addDoc.mock.calls.at(-1)?.[1] ?? {};
+    expect(failed).toMatchObject({ output_chars: 0, outcome: 'error', error_code: '429' });
+    expect(JSON.stringify(failed)).not.toContain(PROMPT);
+    expect(JSON.stringify(failed)).not.toContain('boom');
+    expect(getLastPromptLog()).toMatchObject({ outcome: 'error', error_code: '429', output_chars: 0 });
+  });
+
+  it('logs a message-only failure without copying that message', async () => {
+    mocks.generateContent.mockRejectedValueOnce(new Error(`429 ${PROMPT}`));
+    await expect(ask(PROMPT, { feature: 'guest_question' })).rejects.toThrow();
+    const payload = mocks.addDoc.mock.calls.at(-1)?.[1] ?? {};
+    expect(payload.outcome).toBe('error');
+    expect(payload).not.toHaveProperty('error_code');
+    expect(JSON.stringify(payload)).not.toContain(PROMPT);
   });
 
   it('reuses one session id', async () => {
