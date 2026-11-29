@@ -9,20 +9,14 @@ const hosting = JSON.parse(readFileSync(join(process.cwd(), 'firebase.json'), 'u
   hosting: { rewrites: Rewrite[]; headers?: HeaderRule[] };
 };
 
-const pattern = hosting.hosting.rewrites.find((rewrite) => rewrite.destination === '/index.html')?.regex ?? '';
-
 describe('hosting SPA rewrite', () => {
-  it('is an RE2 pattern with no lookaround', () => {
-    expect(pattern.length).toBeGreaterThan(0);
-    expect(pattern).not.toMatch(/\(\?<?[=!]/);
-  });
-
-  it('sends app routes to the shell and leaves hashed assets alone', () => {
-    const rewrite = new RegExp(pattern);
-    for (const path of ['/', '/admin', '/rsvp', '/assets-like']) {
-      expect(rewrite.test(path), path).toBe(true);
-    }
-    expect(rewrite.test('/assets/x.js')).toBe(false);
+  it('rewrites app routes and leaves assets and version.json alone', () => {
+    const sources = hosting.hosting.rewrites.map((rewrite) => rewrite.source);
+    expect(sources).toEqual(expect.arrayContaining(['/', '/admin', '/rsvp']));
+    expect(JSON.stringify(hosting.hosting.rewrites)).not.toMatch(/\(\?<?[=!]/);
+    expect(sources.some((source) => source?.includes('assets'))).toBe(false);
+    expect(sources).not.toContain('/version.json');
+    expect(sources).not.toContain('**');
   });
 
   it('caches hashed assets and does not mark a missing asset immutable', () => {

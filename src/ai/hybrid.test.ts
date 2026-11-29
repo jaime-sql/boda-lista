@@ -44,7 +44,8 @@ vi.mock('../firebase/client', () => ({
 
 import { AgentPlatformBackend, getGenerativeModel, InferenceMode } from 'firebase/ai';
 import * as device from './device';
-import { AI_TIMEOUT_MS, AiTimeoutError, ask, clearProbeCache, promptErrorCode, vertexLocation } from './hybrid';
+import { CLOUD_TIMEOUT_MS, ask, clearProbeCache, promptErrorCode, vertexLocation } from './hybrid';
+import { isOfflineNow, resetOfflineLatch } from '../lib/online';
 
 const PROMPT = 'SECRET_PROMPT_TEXT';
 const ANSWER = 'SECRET_ANSWER_TEXT';
@@ -89,6 +90,7 @@ describe('ask', () => {
     setDevice('available');
     setOnline(true);
     clearProbeCache();
+    resetOfflineLatch();
     mocks.initializeDeviceModel.mockImplementation(() => Promise.resolve());
     mocks.generateContent.mockResolvedValue({
       response: { text: () => ANSWER, inferenceSource: 'on_device' },
@@ -206,23 +208,28 @@ describe('ask', () => {
     expect(JSON.stringify(payload)).not.toContain(PROMPT);
   });
 
-  it('stops a slow model call at the timeout and logs one error', async () => {
+  it('returns the offline message when the cloud call fails to fetch and latches offline', async () => {
+    setDevice(null);
+    mocks.generateContent.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const result = await ask('hola', { feature: 'guest_question', lang: 'en' });
+    expect(result.text).toContain('quick questions');
+    expect(mocks.generateContent).toHaveBeenCalledOnce();
+    expect(isOfflineNow()).toBe(true);
+    expect(mocks.addDoc.mock.calls.at(-1)?.[1]).toMatchObject({ outcome: 'error', error_code: 'offline' });
+  });
+
+  it('cuts off a hung cloud call at about 3 seconds when Nano is unavailable', async () => {
     vi.useFakeTimers();
     try {
+      setDevice(null);
       mocks.generateContent.mockImplementation(() => new Promise(() => undefined));
       const pending = ask(PROMPT, { feature: 'guest_question', lang: 'en' });
-      const captured = pending.then(
-        () => null,
-        (error: unknown) => error,
-      );
-      await vi.advanceTimersByTimeAsync(AI_TIMEOUT_MS);
-      await expect(captured).resolves.toBeInstanceOf(AiTimeoutError);
+      const captured = pending.then((result) => result);
+      await vi.advanceTimersByTimeAsync(CLOUD_TIMEOUT_MS);
+      const result = await captured;
+      expect(result.text).toContain('quick questions');
       expect(mocks.generateContent).toHaveBeenCalledOnce();
-      expect(mocks.addDoc.mock.calls.at(-1)?.[1]).toMatchObject({
-        outcome: 'error',
-        error_code: 'timeout',
-        output_chars: 0,
-      });
+      expect(isOfflineNow()).toBe(true);
     } finally {
       vi.useRealTimers();
     }
