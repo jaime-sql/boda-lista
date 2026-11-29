@@ -1,5 +1,6 @@
 import { AgentPlatformBackend, getAI, getGenerativeModel, InferenceMode } from 'firebase/ai';
-import { probeDeviceModel } from './device';
+import { probeDeviceModel, type DeviceAvailability } from './device';
+import { OFFLINE_NO_MODEL } from '../lib/guestFailure';
 import { classifyFallback, cloudModelName, normalizeConfidence, ON_DEVICE_MODEL_NAME, planRoute } from './fallback';
 import { thresholdsFor } from '../config/confidence';
 import type { AskContext, AskResult, Feature, PromptLog } from './types';
@@ -112,13 +113,44 @@ export function promptErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-async function safeLog(entry: PromptLog): Promise<void> {
-  try {
-    const id = await writePromptLog(entry);
-    rememberPromptLog(id, entry);
-  } catch {
-    console.error('prompt_logs write failed');
-  }
+function safeLog(entry: PromptLog): void {
+  void writePromptLog(entry)
+    .then((id) => {
+      rememberPromptLog(id, entry);
+    })
+    .catch(() => {
+      console.error('prompt_logs write failed');
+    });
+}
+
+const PROBE_TIMEOUT_MS = 1000;
+let cachedProbe: DeviceAvailability | null = null;
+
+export function clearProbeCache(): void {
+  cachedProbe = null;
+}
+
+function probeWithCap(): Promise<DeviceAvailability> {
+  if (cachedProbe) return Promise.resolve(cachedProbe);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve('unavailable'), PROBE_TIMEOUT_MS);
+    void probeDeviceModel()
+      .then((status) => {
+        clearTimeout(timer);
+        cachedProbe = status;
+        resolve(status);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        cachedProbe = 'unavailable';
+        resolve('unavailable');
+      });
+  });
+}
+
+function offlineMessage(lang: 'es' | 'en' | undefined): string {
+  const copy = lang === 'es' ? OFFLINE_NO_MODEL.es : OFFLINE_NO_MODEL.en;
+  return `${copy.title}. ${copy.body}`;
 }
 
 export async function ask(prompt: string, context: AskContext): Promise<AskResult> {
@@ -133,16 +165,16 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   const cloudModel = cloudModelName();
   const thresholds = thresholdsFor(context.feature);
   const online = !isOfflineNow();
-  const deviceStatus = await probeDeviceModel();
-  if (!online && deviceStatus !== 'available') {
-    await safeLog({
+  if (!online) {
+    const text = offlineMessage(context.lang);
+    safeLog({
       ts: new Date().toISOString(),
       feature: context.feature,
       route: 'device',
       fallback_reason: 'no_model',
       latency_ms: 0,
       input_chars: inputChars,
-      output_chars: 0,
+      output_chars: text.length,
       model: ON_DEVICE_MODEL_NAME,
       confidence,
       session_id: sessionId,
@@ -151,8 +183,17 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
       ...loggedLang(context),
       ...(context.feature === 'rsvp' ? { edited_by_guest: false } : {}),
     });
-    throw new OfflineNoModelError();
+    return {
+      text,
+      route: 'device',
+      fallbackReason: 'no_model',
+      latencyMs: 0,
+      inputChars,
+      outputChars: text.length,
+      model: ON_DEVICE_MODEL_NAME,
+    };
   }
+  const deviceStatus = await probeWithCap();
   const app = getFirebaseApp();
   // firebase 13 removed VertexAIBackend. AgentPlatformBackend is that Vertex / Agent Platform API.
   const ai = getAI(app, { backend: new AgentPlatformBackend(vertexLocation()) });
@@ -226,7 +267,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
     const route = settled.route;
     const fallbackReason = settled.reason;
     const modelName = route === 'device' ? ON_DEVICE_MODEL_NAME : cloudModel;
-    await safeLog({
+    safeLog({
       ts: new Date().toISOString(),
       feature: context.feature,
       route,
@@ -255,7 +296,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
     const route = plan.route;
     const fallbackReason = plan.reason;
     const errorCode = error instanceof AiTimeoutError ? 'timeout' : promptErrorCode(error);
-    await safeLog({
+    safeLog({
       ts: new Date().toISOString(),
       feature: context.feature,
       route,

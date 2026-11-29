@@ -34,17 +34,14 @@ describe('extractSong', () => {
     expect(attempt.extraction).toEqual(valid);
   });
 
-  it('retries once forcing cloud when the first output fails schema validation', async () => {
+  it('does not retry when the first output fails schema validation', async () => {
     const askImpl = vi
       .fn<(prompt: string, system: string, forceCloud: boolean, lang: 'es' | 'en') => Promise<AskResult>>()
-      .mockResolvedValueOnce(result('not json', 'device'))
-      .mockResolvedValueOnce(result(JSON.stringify(valid), 'cloud'));
+      .mockResolvedValue(result('not json', 'device'));
     const attempt = await extractSong('Perfect by Ed Sheeran', 'en', askImpl);
-    expect(askImpl).toHaveBeenCalledTimes(2);
-    expect(askImpl.mock.calls[1]?.[2]).toBe(true);
-    expect(attempt.retried).toBe(true);
-    expect(attempt.extraction).toEqual(valid);
-    expect(attempt.result.route).toBe('cloud');
+    expect(askImpl).toHaveBeenCalledOnce();
+    expect(attempt.retried).toBe(false);
+    expect(attempt.extraction).toBeNull();
   });
 
   it('reads "Title - Artist" from the guest text and does not call the model', async () => {
@@ -107,17 +104,10 @@ describe('extractSong', () => {
     expect(attempts[1]?.result.route).toBe('cloud');
   });
 
-  it('falls back to one call per song when the batch is not valid', async () => {
+  it('does not call again when the batch is not valid', async () => {
     const askImpl = vi
       .fn<(prompt: string, system: string, forceCloud: boolean, lang: 'es' | 'en') => Promise<AskResult>>()
-      .mockResolvedValueOnce(result('not a batch', 'cloud'))
-      .mockResolvedValueOnce(result(JSON.stringify(valid), 'device'))
-      .mockResolvedValueOnce(
-        result(
-          JSON.stringify({ title: null, artist: null, energy: null, ambiguous: true, confidence: 0.2 }),
-          'cloud',
-        ),
-      );
+      .mockResolvedValue(result('not a batch', 'cloud'));
     const attempts = await extractSongs(
       [
         { slot: 1, text: 'Para el vals pedimos Perfect de Ed Sheeran' },
@@ -126,19 +116,18 @@ describe('extractSong', () => {
       'en',
       askImpl,
     );
-    expect(askImpl).toHaveBeenCalledTimes(3);
-    expect(attempts[0]?.extraction).toEqual(valid);
-    expect(attempts[1]?.extraction).toMatchObject({ title: null, ambiguous: true });
+    expect(askImpl).toHaveBeenCalledOnce();
+    expect(attempts[0]?.failed).toBe(true);
+    expect(attempts[1]?.failed).toBe(true);
   });
 
-  it('returns null extraction if both attempts produce invalid JSON', async () => {
+  it('returns null extraction after one invalid response', async () => {
     const askImpl = vi
       .fn<(prompt: string, system: string, forceCloud: boolean, lang: 'es' | 'en') => Promise<AskResult>>()
-      .mockResolvedValueOnce(result('bad 1', 'cloud'))
-      .mockResolvedValueOnce(result(JSON.stringify({ ...valid, ambiguous: true }), 'cloud'));
+      .mockResolvedValue(result('bad 1', 'cloud'));
     const attempt = await extractSong('algo alegre', 'es', askImpl);
-    expect(askImpl).toHaveBeenCalledTimes(2);
-    expect(attempt.retried).toBe(true);
+    expect(askImpl).toHaveBeenCalledOnce();
+    expect(attempt.retried).toBe(false);
     expect(attempt.extraction).toBeNull();
   });
 });

@@ -49,13 +49,6 @@ export async function extractRsvp(
   const parsed = parseRsvpOutput(first.text);
   if (parsed) {
     markLastPromptDetails({ confidence: parsed.confidence });
-    return { extraction: parsed, songs, result: first, retried: false };
   }
-  const second = await askImpl(prompt, RSVP_SYSTEM, true, lang);
-  const retried = parseRsvpOutput(second.text);
-  if (retried) {
-    markLastPromptDetails({ confidence: retried.confidence });
-    return { extraction: retried, songs, result: second, retried: true };
-  }
-  return { extraction: null, songs, result: second, retried: true };
+  return { extraction: parsed, songs, result: first, retried: false };
 }

@@ -92,10 +92,7 @@ export async function extractSong(
   const first = await call(prompt, SONG_SYSTEM, false, lang);
   const parsed = parseSongOutput(first.text);
   if (parsed) return fromModel(cleanText, parsed, first, false);
-  const second = await call(prompt, SONG_SYSTEM, true, lang);
-  const retried = parseSongOutput(second.text);
-  if (retried) return fromModel(cleanText, retried, second, true);
-  return { extraction: null, result: second, retried: true, deterministic: false };
+  return { extraction: null, result: first, retried: false, deterministic: false };
 }
 
 export interface SongInput {
@@ -127,28 +124,36 @@ export async function extractSongs(
   }
 
   const usePerSong = import.meta.env.VITE_E2E === 'true' && !askImpl;
-  const batched = usePerSong ? null : await tryBatch(pending.map((item) => item.text), lang, askImpl);
-  const resolved = new Map<number, SongAttempt>();
-  if (batched) {
-    pending.forEach((item, index) => {
-      resolved.set(item.index, batched[index] as SongAttempt);
-    });
-  } else {
+  if (usePerSong) {
+    const resolved = new Map<number, SongAttempt>();
     for (const item of pending) {
-      try {
-        resolved.set(item.index, await extractSong(item.text, lang, askImpl));
-      } catch (error) {
-        if (isTerminalAskError(error)) throw error;
-        resolved.set(item.index, {
-          extraction: null,
-          result: localResult(item.text),
-          retried: true,
-          deterministic: false,
-          failed: true,
-        });
-      }
+      resolved.set(item.index, await extractSong(item.text, lang, askImpl));
     }
+    return prepared.map((item, index) => item.attempt ?? (resolved.get(index) as SongAttempt));
   }
+  let batched: SongAttempt[] | null = null;
+  try {
+    batched = await tryBatch(pending.map((item) => item.text), lang, askImpl);
+  } catch (error) {
+    if (isTerminalAskError(error)) throw error;
+    batched = null;
+  }
+  if (!batched) {
+    return prepared.map((item) => {
+      if (item.attempt) return item.attempt;
+      return {
+        extraction: null,
+        result: localResult(item.text),
+        retried: false,
+        deterministic: false,
+        failed: true,
+      };
+    });
+  }
+  const resolved = new Map<number, SongAttempt>();
+  pending.forEach((item, index) => {
+    resolved.set(item.index, batched?.[index] as SongAttempt);
+  });
   return prepared.map((item, index) => item.attempt ?? (resolved.get(index) as SongAttempt));
 }
 

@@ -324,8 +324,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
               <b>{copy.offlineLead}</b> {copy.offlineRest}
             </div>
           </div>
-        ) : null}
-        {showCloudBanner ? (
+        ) : showCloudBanner ? (
           <div className="banner banner-info" role="status">
             <Icon name="info" size={18} />
             <div>{copy.cloudBanner}</div>
@@ -399,7 +398,7 @@ export function GuestPage({ requestAnswer = ask }: GuestPageProps) {
             </div>
           </div>
         ) : null}
-        {failed ? (
+        {failed && online ? (
           <div className="banner banner-danger" role="alert">
             <div>
               <b>{(!online && device !== 'available' ? OFFLINE_NO_MODEL[lang] : GUEST_FAILURE[lang]).title}.</b>{' '}

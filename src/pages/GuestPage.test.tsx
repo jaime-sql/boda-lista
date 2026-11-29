@@ -213,9 +213,15 @@ describe('GuestPage', () => {
     const user = userEvent.setup();
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     vi.spyOn(deviceProbe, 'probeDeviceModel').mockResolvedValue('unavailable');
-    const requestAnswer = vi.fn(async () => {
-      throw new Error('ai/offline-raw');
-    });
+    const requestAnswer = vi.fn(async () => ({
+      text: 'Sin conexión. Este teléfono no tiene el asistente. Usa las preguntas rápidas de la ficha.',
+      route: 'device' as const,
+      fallbackReason: 'no_model' as const,
+      latencyMs: 0,
+      inputChars: 4,
+      outputChars: 80,
+      model: 'gemini-nano',
+    }));
     render(
       <MemoryRouter>
         <ToastProvider>
@@ -227,12 +233,10 @@ describe('GuestPage', () => {
     await chooseSpanish(user);
     await user.type(screen.getByLabelText('Tu pregunta'), '¿A qué hora es la ceremonia?');
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Usa las preguntas rápidas de la ficha.');
-    expect(alert.textContent).not.toContain('ai/offline-raw');
-    await user.click(screen.getByRole('button', { name: 'EN' }));
-    expect(screen.getByRole('alert').textContent).toContain('Use the quick questions on the wedding info.');
-    expect(screen.getByRole('alert').textContent).not.toContain('preguntas rápidas');
+    expect(await screen.findByText(/Sin señal/)).toBeTruthy();
+    expect(screen.getByText(/preguntas rápidas de la ficha/)).toBeTruthy();
+    expect(screen.queryByText(/respondemos desde la nube/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('starts in English and keeps an explicit Spanish choice', async () => {

@@ -61,6 +61,23 @@
   max-width: 100%;
 }
 
+@media (max-width: 420px) {
+  .g-hero,
+  .g-hero-actions {
+    min-width: 0;
+  }
+
+  .g-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .g-hero-actions .btn {
+    width: 100%;
+    flex: none;
+  }
+}
+
 .g-main {
   padding: var(--space-5) var(--space-4) var(--space-2);
   display: flex;

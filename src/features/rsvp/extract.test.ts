@@ -48,15 +48,13 @@ describe('extractRsvp', () => {
     expect(english.songs).toEqual(['A - B', 'C - D', 'E - F']);
   });
 
-  it('retries once in cloud and then gives up', async () => {
+  it('does not retry when the reply is not valid JSON', async () => {
     const askImpl = vi
       .fn<(prompt: string, system: string, forceCloud: boolean) => Promise<AskResult>>()
-      .mockResolvedValueOnce(result('not json', 'cloud'))
-      .mockResolvedValueOnce(result('still not', 'cloud'));
+      .mockResolvedValue(result('not json', 'cloud'));
     const attempt = await extractRsvp('Vamos', 'en', askImpl);
-    expect(askImpl).toHaveBeenCalledTimes(2);
-    expect(askImpl.mock.calls[1]?.[2]).toBe(true);
+    expect(askImpl).toHaveBeenCalledOnce();
     expect(attempt.extraction).toBeNull();
-    expect(attempt.retried).toBe(true);
+    expect(attempt.retried).toBe(false);
   });
 });

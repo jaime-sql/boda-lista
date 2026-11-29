@@ -43,7 +43,8 @@ vi.mock('../firebase/client', () => ({
 }));
 
 import { AgentPlatformBackend, getGenerativeModel, InferenceMode } from 'firebase/ai';
-import { AI_TIMEOUT_MS, AiTimeoutError, OfflineNoModelError, ask, promptErrorCode, vertexLocation } from './hybrid';
+import * as device from './device';
+import { AI_TIMEOUT_MS, AiTimeoutError, ask, clearProbeCache, promptErrorCode, vertexLocation } from './hybrid';
 
 const PROMPT = 'SECRET_PROMPT_TEXT';
 const ANSWER = 'SECRET_ANSWER_TEXT';
@@ -87,6 +88,7 @@ describe('ask', () => {
     clearLastPromptLog();
     setDevice('available');
     setOnline(true);
+    clearProbeCache();
     mocks.initializeDeviceModel.mockImplementation(() => Promise.resolve());
     mocks.generateContent.mockResolvedValue({
       response: { text: () => ANSWER, inferenceSource: 'on_device' },
@@ -144,6 +146,7 @@ describe('ask', () => {
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain(PROMPT);
     expect(serialized).not.toContain(ANSWER);
+    await vi.waitFor(() => expect(getLastPromptLog()).not.toBeNull());
     expect(getLastPromptLog()).toMatchObject({
       id: 'doc-1',
       route: 'cloud',
@@ -159,26 +162,22 @@ describe('ask', () => {
     expect(payload.lang).toBe('en');
     expect(payload.feature).toBe('guest_question');
     expect(JSON.stringify(payload)).not.toContain('What time');
-    expect(getLastPromptLog()?.lang).toBe('en');
+    await vi.waitFor(() => expect(getLastPromptLog()?.lang).toBe('en'));
   });
 
-  it('answers on device offline when no threshold is set', async () => {
+  it('returns the offline message immediately and does not wait on logs or the probe', async () => {
     setOnline(false);
-    mocks.generateContent.mockResolvedValue({
-      response: { text: () => 'en el teléfono', inferenceSource: 'in_cloud' },
-    });
-    const result = await ask('hora', { feature: 'guest_question' });
-    expect(getGenerativeModel).toHaveBeenCalledWith(expect.anything(), {
-      mode: InferenceMode.ONLY_ON_DEVICE,
-      inCloudParams: { model: 'gemini-3.5-flash-lite' },
-    });
-    expect(result.route).toBe('device');
-    expect(result.fallbackReason).toBe('offline_no_threshold');
-    expect(result.model).toBe('gemini-nano');
-    expect(mocks.addDoc.mock.calls[0][1]).toMatchObject({
-      route: 'device',
-      fallback_reason: 'offline_no_threshold',
-    });
+    mocks.addDoc.mockImplementation(() => new Promise(() => undefined));
+    const probe = vi.spyOn(device, 'probeDeviceModel').mockImplementation(() => new Promise(() => undefined));
+    const started = Date.now();
+    const result = await ask('hola', { feature: 'guest_question', lang: 'en' });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(result.text).toContain('This phone has no assistant');
+    expect(result.text).toContain('quick questions');
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+    expect(mocks.getGenerativeModel).not.toHaveBeenCalled();
+    expect(probe).not.toHaveBeenCalled();
+    probe.mockRestore();
   });
 
   it('returns the answer when the log write fails and still logs a failed call', async () => {
@@ -205,19 +204,6 @@ describe('ask', () => {
     expect(payload.outcome).toBe('error');
     expect(payload).not.toHaveProperty('error_code');
     expect(JSON.stringify(payload)).not.toContain(PROMPT);
-  });
-
-  it('does not call the model when offline and Nano is unavailable', async () => {
-    setOnline(false);
-    setDevice(null);
-    await expect(ask('hola', { feature: 'guest_question', lang: 'en' })).rejects.toBeInstanceOf(OfflineNoModelError);
-    expect(mocks.generateContent).not.toHaveBeenCalled();
-    expect(mocks.getGenerativeModel).not.toHaveBeenCalled();
-    expect(mocks.addDoc.mock.calls.at(-1)?.[1]).toMatchObject({
-      outcome: 'error',
-      error_code: 'offline',
-      output_chars: 0,
-    });
   });
 
   it('stops a slow model call at the timeout and logs one error', async () => {
