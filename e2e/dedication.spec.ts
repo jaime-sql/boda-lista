@@ -39,7 +39,7 @@ test('guest confirms a free-text dedication and keeps the exact title', async ({
   await expect(page.getByText('On your phone')).toBeVisible();
   await page.screenshot({ path: 'docs/screenshots/guest-dedication-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Save request' }).click();
-  await expect(page.getByText('Song saved')).toBeVisible();
+  await expect(page.getByText('Song saved', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Your request')).toHaveValue('');
 });
 
@@ -57,7 +57,7 @@ test('a failed parse opens an empty editable card', async ({ page }) => {
   await page.getByLabel('Title').fill('Vivir mi vida');
   await page.getByLabel('Who is it for?').fill('Karla');
   await page.getByRole('button', { name: 'Save request' }).click();
-  await expect(page.getByText('Song saved')).toBeVisible();
+  await expect(page.getByText('Song saved', { exact: true })).toBeVisible();
 });
 
 test('song card starts collapsed, toggles, and stays open for a typed draft', async ({ page }) => {
