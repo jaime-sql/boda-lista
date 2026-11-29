@@ -27,10 +27,8 @@ describe('offline latch', () => {
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(isOfflineNow()).toBe(false));
     expect(Date.now() - started).toBeLessThan(500);
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/version.json',
-      expect.objectContaining({ method: 'GET', cache: 'no-store' }),
-    );
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/^\/version\.json\?t=\d+$/);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'GET', cache: 'no-store' });
     expect(isOfflineNow()).toBe(false);
   });
 
@@ -45,6 +43,35 @@ describe('offline latch', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('retries five seconds later and clears the latch on the first ok response', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(new Response('{"name":"boda-lista"}', { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+      latchOffline();
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(isOfflineNow()).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(isOfflineNow()).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not clear the latch on a 404', async () => {
+    latchOffline();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('missing', { status: 404 })));
+    await expect(confirmOnline()).resolves.toBe(false);
+    expect(isOfflineNow()).toBe(true);
   });
 
   it('clears the latch only after the connectivity probe succeeds', async () => {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { waitForServiceWorker } from './sw';
 
 test('offline: second question short-circuits and banner stays offline', async ({ page, context }) => {
   const errors: string[] = [];
@@ -42,6 +43,18 @@ test('offline: second question short-circuits and banner stays offline', async (
   await page.unroute('**/*');
   await context.setOffline(false);
   await expect(page.getByText('No signal.')).toHaveCount(0, { timeout: 25_000 });
+});
+
+test('banner clears within 7s after reconnect with the service worker active', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Lucía');
+  await waitForServiceWorker(page);
+  await context.setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await expect(page.getByText('No signal.')).toBeVisible();
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('No signal.')).toHaveCount(0, { timeout: 7_000 });
 });
 
 test('banner clears within about 2s after the network returns', async ({ page, context }) => {

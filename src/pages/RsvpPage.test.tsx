@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -236,6 +238,32 @@ describe('RsvpPage', () => {
     await user.click(screen.getByRole('button', { name: 'EN' }));
     expect(screen.getByText('Offline: will send when back online')).toBeTruthy();
     expect(screen.queryByText('Sin conexión: se enviará al volver')).toBeNull();
+  });
+
+  it('renders complétalos and does not keep the misspelling', () => {
+    const roots = ['src', 'e2e', 'public', 'data', 'tools'].map((dir) => join(process.cwd(), dir));
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) {
+          walk(path);
+          continue;
+        }
+        if (/\.(ts|tsx|js|jsx|json|html|md|css|mjs)$/.test(name)) files.push(path);
+      }
+    };
+    for (const root of roots) walk(root);
+    const unaccented = ['completa', 'los'].join('');
+    const wrongAccent = `complet${String.fromCharCode(0xe1)}los`;
+    const misses: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      const lower = text.toLowerCase();
+      if (lower.includes(unaccented) || lower.includes(wrongAccent)) misses.push(file);
+    }
+    expect(misses).toEqual([]);
+    expect(readFileSync(join(process.cwd(), 'src/pages/RsvpPage.tsx'), 'utf8')).toContain('complétalos');
   });
 
   it('shows the unread-reply note in the active language', async () => {
