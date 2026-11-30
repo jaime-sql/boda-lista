@@ -54,7 +54,16 @@ import { getFirebaseApp, getFirestoreDb, getOnDeviceFirebaseApp } from '../fireb
 import { GuestPage } from '../pages/GuestPage';
 import type { AskResult } from './types';
 import * as device from './device';
-import { CLOUD_TIMEOUT_MS, PROBE_TIMEOUT_MS, ask, clearProbeCache, promptErrorCode, vertexLocation } from './hybrid';
+import {
+  AI_TIMEOUT_MS,
+  CLOUD_TIMEOUT_MS,
+  ON_DEVICE_TIMEOUT_MS,
+  PROBE_TIMEOUT_MS,
+  ask,
+  clearProbeCache,
+  promptErrorCode,
+  vertexLocation,
+} from './hybrid';
 import { clearLastGuestFailure, getLastGuestFailure } from '../lib/guestFailure';
 import { isOfflineNow, latchOffline, resetOfflineLatch } from '../lib/online';
 
@@ -317,6 +326,78 @@ describe('ask', () => {
     await expect(ask('hola', { feature: 'guest_question', lang: 'en' })).rejects.toThrow(/App Check/);
     expect(isOfflineNow()).toBe(false);
     expect(mocks.generateContent).toHaveBeenCalledOnce();
+  });
+
+  it('waits 20 seconds for a cold on-device answer and still shows it when Nano finishes', async () => {
+    setOnline(false);
+    setDevice('available');
+    await ask('warm', { feature: 'guest_question', lang: 'en' });
+    vi.useFakeTimers();
+    try {
+      let release: (value: unknown) => void = () => undefined;
+      mocks.generateContent.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      const pending = ask('hola', { feature: 'guest_question', lang: 'en' });
+      const settled = vi.fn();
+      void pending.then(settled);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.generateContent).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(AI_TIMEOUT_MS);
+      expect(settled).not.toHaveBeenCalled();
+      expect(ON_DEVICE_TIMEOUT_MS).toBeGreaterThan(AI_TIMEOUT_MS);
+      release({ response: { text: () => ANSWER, inferenceSource: 'on_device' } });
+      const result = await pending;
+      expect(result.text).toBe(ANSWER);
+      expect(result.route).toBe('device');
+      expect(result.offline).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops a hung on-device answer at 20 seconds', async () => {
+    setOnline(false);
+    setDevice('available');
+    await ask('warm', { feature: 'guest_question', lang: 'en' });
+    vi.useFakeTimers();
+    try {
+      mocks.generateContent.mockImplementation(() => new Promise(() => undefined));
+      const pending = ask('hola', { feature: 'guest_question', lang: 'en' });
+      const settled = vi.fn();
+      void pending.then(settled);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.generateContent).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(AI_TIMEOUT_MS);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(ON_DEVICE_TIMEOUT_MS - AI_TIMEOUT_MS);
+      const result = await pending;
+      expect(result.offline).toBe(true);
+      expect(result.text).toContain('quick questions');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the online timeout when Nano is available', async () => {
+    setOnline(true);
+    setDevice('available');
+    await ask('warm', { feature: 'guest_question', lang: 'en' });
+    vi.useFakeTimers();
+    try {
+      mocks.generateContent.mockImplementation(() => new Promise(() => undefined));
+      const pending = ask(PROMPT, { feature: 'guest_question', lang: 'en' });
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(AI_TIMEOUT_MS);
+      const result = await pending;
+      expect(result.offline).toBe(true);
+      expect(result.text).toContain('quick questions');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cuts off a hung cloud call at about 3 seconds when Nano is unavailable', async () => {

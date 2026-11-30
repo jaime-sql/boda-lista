@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,6 +9,8 @@ import type { AskContext, AskResult } from '../ai/types';
 import { ToastProvider } from '../components/ToastProvider';
 import * as firebaseConfig from '../firebase/config';
 import type { SavedSong } from '../features/song/save';
+import { latchOffline, resetOfflineLatch } from '../lib/online';
+import * as onlineHook from '../lib/useOnline';
 import { UI_LANG_KEY } from '../lib/uiLang';
 import { GuestPage, UNSURE_LABEL } from './GuestPage';
 
@@ -277,6 +279,62 @@ describe('GuestPage', () => {
       expect(probe).toHaveBeenCalledWith(deviceProbe.deviceProbeOptions('es'));
     });
     probe.mockRestore();
+  });
+
+  it('shows No signal instead of the cloud banner while the offline latch is set', async () => {
+    const hook = vi.spyOn(onlineHook, 'useOnline').mockReturnValue(true);
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    let resolveProbe: (status: 'unavailable') => void = () => undefined;
+    const probe = vi.spyOn(deviceProbe, 'probeDeviceModel').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveProbe = resolve;
+        }),
+    );
+    latchOffline();
+    try {
+      render(
+        <MemoryRouter>
+          <ToastProvider>
+            <GuestPage requestAnswer={vi.fn()} />
+          </ToastProvider>
+        </MemoryRouter>,
+      );
+      expect(await screen.findByText(/No signal\./)).toBeTruthy();
+      expect(screen.queryByText(/built-in assistant/)).toBeNull();
+      await act(async () => {
+        resolveProbe('unavailable');
+      });
+      expect(screen.getByText(/No signal\./)).toBeTruthy();
+      expect(screen.queryByText(/built-in assistant/)).toBeNull();
+      expect(screen.queryByText(/respondemos desde la nube/)).toBeNull();
+      expect(probe).toHaveBeenCalled();
+    } finally {
+      hook.mockRestore();
+      onLine.mockRestore();
+      probe.mockRestore();
+      resetOfflineLatch();
+    }
+  });
+
+  it('keeps the searching state while an answer is still pending', async () => {
+    const user = userEvent.setup();
+    const pending = deferred();
+    const requestAnswer = vi.fn(() => pending.promise);
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={requestAnswer} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1 });
+    await user.type(screen.getByLabelText('Your question'), 'What time is the ceremony?');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Looking through the wedding details…')).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('starts in English and keeps an explicit Spanish choice', async () => {
