@@ -91,6 +91,14 @@ test('online reply confirms, adds songs, and reaches success', async ({ page }) 
   await page.getByLabel('Respuesta').fill('Si, vamos tres. Uno vegetariano.');
   await page.getByRole('button', { name: 'Leer respuesta' }).click();
   await expect(page.getByRole('button', { name: 'Sí, ahí estaremos' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Alergias y alimentación' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Vegetariano' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Frutos secos' })).not.toBeChecked();
+  await expect(page.getByLabel('Otra alergia o nota')).toHaveValue('');
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+  );
+  expect(overflow).toBe(false);
   await page.screenshot({ path: 'docs/screenshots/rsvp-confirm-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Continuar' }).click();
 

@@ -40,6 +40,19 @@
   gap: var(--space-2);
 }
 
+.diet-set {
+  border: 0;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.diet-set legend {
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
 .r-sec h2 {
   font-family: var(--font-display);
   font-variation-settings: var(--font-display-variation);

@@ -411,6 +411,80 @@ describe('RsvpPage', () => {
     );
   });
 
+  it('pre-checks allergen boxes from the extraction and saves the guest edit', async () => {
+    const user = userEvent.setup();
+    extractRsvp.mockResolvedValue({
+      extraction: {
+        ...extracted,
+        meal_restrictions: ['vegetarian', 'allergy:peanuts', 'allergy:kiwi'],
+      },
+      result: {
+        text: '{}',
+        route: 'cloud',
+        fallbackReason: 'no_threshold',
+        latencyMs: 8,
+        inputChars: 20,
+        outputChars: 40,
+        model: 'gemini-3.5-flash-lite',
+      },
+      retried: false,
+    });
+    await renderSpanish(user);
+    await screen.findByRole('heading', { name: 'Tu invitación' });
+    await user.type(screen.getByLabelText('Respuesta'), 'Uno vegetariano, alergia al maní y al kiwi');
+    await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
+    expect(await screen.findByRole('heading', { name: 'Alergias y alimentación' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Vegetariano' })).toHaveProperty('ariaChecked', 'true');
+    expect(screen.getByRole('checkbox', { name: 'Frutos secos' })).toHaveProperty('ariaChecked', 'true');
+    expect(screen.getByRole('checkbox', { name: 'Lácteos' })).toHaveProperty('ariaChecked', 'false');
+    expect(screen.getByLabelText('Otra alergia o nota')).toHaveProperty('value', 'kiwi');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Frutos secos' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Vegano' }));
+    await user.clear(screen.getByLabelText('Otra alergia o nota'));
+    await user.type(screen.getByLabelText('Otra alergia o nota'), 'mostaza');
+    await user.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByRole('heading', { name: 'Allergies and dietary needs' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Vegan' })).toHaveProperty('ariaChecked', 'true');
+    expect(screen.getByLabelText('Other allergy or note')).toHaveProperty('value', 'mostaza');
+    await user.click(screen.getByRole('button', { name: 'ES' }));
+    await user.click(screen.getByRole('button', { name: 'Continuar' }));
+
+    expect(saveRsvp).toHaveBeenCalledOnce();
+    const saved = saveRsvp.mock.calls[0]?.[0] as SavedRsvp;
+    expect(saved.meal_restrictions).toEqual(['vegetarian', 'vegan', 'allergy:mostaza']);
+    expect(saved.edited).toBe(true);
+    expect(saved).not.toHaveProperty('text');
+  });
+
+  it('keeps extracted dietary tags when the guest does not edit them', async () => {
+    const user = userEvent.setup();
+    extractRsvp.mockResolvedValue({
+      extraction: { ...extracted, meal_restrictions: ['allergy:peanuts', 'vegan'] },
+      result: {
+        text: '{}',
+        route: 'device',
+        fallbackReason: 'offline_no_threshold',
+        latencyMs: 8,
+        inputChars: 20,
+        outputChars: 40,
+        model: 'gemini-nano',
+      },
+      retried: false,
+    });
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await renderSpanish(user);
+    await screen.findByRole('heading', { name: 'Tu invitación' });
+    expect(screen.getByText('Sin conexión: se enviará al volver')).toBeTruthy();
+    await user.type(screen.getByLabelText('Respuesta'), 'Vegano y alergia al maní');
+    await user.click(screen.getByRole('button', { name: 'Leer respuesta' }));
+    expect(await screen.findByRole('checkbox', { name: 'Frutos secos' })).toHaveProperty('ariaChecked', 'true');
+    await user.click(screen.getByRole('button', { name: 'Continuar' }));
+    const saved = saveRsvp.mock.calls[0]?.[0] as SavedRsvp;
+    expect(saved.meal_restrictions).toEqual(['allergy:nuts', 'vegan']);
+    expect(saved.edited).toBe(false);
+  });
+
   it('keeps the guest on the form when saving fails', async () => {
     const user = userEvent.setup();
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);

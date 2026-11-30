@@ -1,4 +1,4 @@
-import { addDoc, collection } from 'firebase/firestore';
+import { addDoc, collection, getDocs, orderBy, query } from 'firebase/firestore';
 import { getFirestoreDb } from '../../firebase/client';
 import { isOfflineNow } from '../../lib/online';
 import { settleWrite, type SaveOutcome } from '../../lib/queuedWrite';
@@ -36,4 +36,10 @@ export async function saveRsvp(record: SavedRsvp): Promise<SaveOutcome> {
     const db = getFirestoreDb();
     await addDoc(collection(db, 'rsvps'), { ...record });
   });
+}
+
+export async function fetchRsvps(): Promise<SavedRsvp[]> {
+  const db = getFirestoreDb();
+  const snap = await getDocs(query(collection(db, 'rsvps'), orderBy('ts', 'asc')));
+  return snap.docs.map((doc) => doc.data() as SavedRsvp);
 }

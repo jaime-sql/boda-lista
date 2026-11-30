@@ -19,6 +19,8 @@ import {
   onlyDedications,
 } from '../features/song/playlist';
 import { fetchSongs, type SavedSong } from '../features/song/save';
+import { dietLabel, downloadDietCsv, summarizeDiet } from '../features/rsvp/diet';
+import { fetchRsvps, type SavedRsvp } from '../features/rsvp/save';
 import { useUiLang } from '../lib/uiLang';
 import { useOnline } from '../lib/useOnline';
 import '../styles/admin.css';
@@ -94,6 +96,17 @@ const COPY = {
     print: 'Imprimir',
     downloadedTitle: 'Lista descargada',
     downloadedBody: 'Archivo CSV listo para el DJ.',
+    dietTitle: 'Alimentación',
+    dietLoading: 'Cargando confirmaciones…',
+    dietErrorTitle: 'No se pudieron leer las confirmaciones',
+    dietErrorDetail: 'Entra con la cuenta de la boda e inténtalo de nuevo.',
+    dietEmptyTitle: 'Todavía no hay restricciones',
+    dietEmptyDetail: 'Aparecen cuando una confirmación trae alergias o alimentación.',
+    dietHouseholds: (n: number) => (n === 1 ? '1 hogar' : `${n} hogares`),
+    dietDownload: 'Descargar CSV de alimentación',
+    dietDownloadedTitle: 'Lista de alimentación descargada',
+    dietDownloadedBody: 'Archivo CSV listo para la cocina.',
+    dietAttending: { yes: 'Sí', maybe: 'Tal vez', no: 'No' },
     logsTitle: 'Últimos registros',
     logsLoading: 'Cargando registros…',
     logsErrorTitle: 'No se pudieron leer los registros',
@@ -169,6 +182,17 @@ const COPY = {
     print: 'Print',
     downloadedTitle: 'Playlist downloaded',
     downloadedBody: 'CSV file ready for the DJ.',
+    dietTitle: 'Dietary needs',
+    dietLoading: 'Loading RSVPs…',
+    dietErrorTitle: 'Could not read the RSVPs',
+    dietErrorDetail: 'Sign in with the wedding account and try again.',
+    dietEmptyTitle: 'No dietary notes yet',
+    dietEmptyDetail: 'They show up when an RSVP includes an allergy or a diet.',
+    dietHouseholds: (n: number) => (n === 1 ? '1 household' : `${n} households`),
+    dietDownload: 'Download dietary CSV',
+    dietDownloadedTitle: 'Dietary list downloaded',
+    dietDownloadedBody: 'CSV file ready for the kitchen.',
+    dietAttending: { yes: 'Yes', maybe: 'Maybe', no: 'No' },
     logsTitle: 'Latest logs',
     logsLoading: 'Loading logs…',
     logsErrorTitle: 'Could not read the logs',
@@ -189,6 +213,8 @@ export function AdminPage() {
   const [logsStatus, setLogsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [songs, setSongs] = useState<SavedSong[]>([]);
   const [songsStatus, setSongsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [rsvps, setRsvps] = useState<SavedRsvp[]>([]);
+  const [rsvpStatus, setRsvpStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [reload, setReload] = useState(0);
   const [dedicationsOnly, setDedicationsOnly] = useState(false);
   const [lang, setLang] = useUiLang();
@@ -260,7 +286,27 @@ export function AdminPage() {
     };
   }, [user, online, reload]);
 
+  useEffect(() => {
+    if (!user || !online) return;
+    let alive = true;
+    setRsvpStatus('loading');
+    fetchRsvps()
+      .then((rows) => {
+        if (!alive) return;
+        setRsvps(rows);
+        setRsvpStatus('ready');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setRsvpStatus('error');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user, online, reload]);
+
   const playlist = useMemo(() => buildDjPlaylist(songs), [songs]);
+  const dietGroups = useMemo(() => summarizeDiet(rsvps), [rsvps]);
   const view = useMemo(
     () => (dedicationsOnly ? onlyDedications(playlist) : playlist),
     [dedicationsOnly, playlist],
@@ -291,6 +337,11 @@ export function AdminPage() {
   function handleDownloadCsv() {
     downloadPlaylistCsv(playlist);
     publish({ title: copy.downloadedTitle, description: copy.downloadedBody });
+  }
+
+  function handleDownloadDiet() {
+    downloadDietCsv(dietGroups, lang);
+    publish({ title: copy.dietDownloadedTitle, description: copy.dietDownloadedBody });
   }
 
   let trackCounter = 0;
@@ -511,6 +562,58 @@ export function AdminPage() {
                   <Icon name="printer" size={20} />
                   {copy.print}
                 </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {user ? (
+        <section className="stack gap-3 diet-section" aria-labelledby="diet-title">
+          <h2 id="diet-title" className="section-title">
+            {copy.dietTitle}
+          </h2>
+          {online && rsvpStatus === 'loading' ? <LoadingSkeleton label={copy.dietLoading} /> : null}
+          {online && rsvpStatus === 'error' ? (
+            <ErrorState
+              title={copy.dietErrorTitle}
+              detail={copy.dietErrorDetail}
+              retryLabel={copy.retry}
+              onRetry={() => setReload((value) => value + 1)}
+            />
+          ) : null}
+          {rsvpStatus === 'ready' && dietGroups.length === 0 ? (
+            <EmptyState title={copy.dietEmptyTitle} detail={copy.dietEmptyDetail} />
+          ) : null}
+          {rsvpStatus === 'ready' && dietGroups.length > 0 ? (
+            <div className="card">
+              <ol className="dj-playlist">
+                {dietGroups.map((group) => (
+                  <li key={group.tag} className="dj-trk">
+                    <span className="dj-tt">
+                      <b>{dietLabel(group.tag, lang)}</b>
+                      <span className="muted sm">{copy.dietHouseholds(group.count)}</span>
+                      <span className="sm">
+                        {group.households
+                          .map((home) => `${home.household_id} · ${copy.dietAttending[home.attending]}`)
+                          .join(', ')}
+                      </span>
+                    </span>
+                    <span className="dj-req">{group.count}</span>
+                  </li>
+                ))}
+              </ol>
+              <div className="dj-actions no-print">
+                <button type="button" className="btn btn-primary" onClick={handleDownloadDiet}>
+                  <Icon name="download" size={20} />
+                  {copy.dietDownload}
+                </button>
+                {songs.length === 0 ? (
+                  <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
+                    <Icon name="printer" size={20} />
+                    {copy.print}
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}
