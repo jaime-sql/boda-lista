@@ -258,6 +258,27 @@ describe('GuestPage', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('probes the phone model with the UI language options', async () => {
+    const user = userEvent.setup();
+    const probe = vi.spyOn(deviceProbe, 'probeDeviceModel').mockResolvedValue('available');
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <GuestPage requestAnswer={vi.fn()} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => {
+      expect(probe).toHaveBeenCalledWith(deviceProbe.deviceProbeOptions('en'));
+    });
+    await chooseSpanish(user);
+    await waitFor(() => {
+      expect(probe).toHaveBeenCalledWith(deviceProbe.deviceProbeOptions('es'));
+    });
+    probe.mockRestore();
+  });
+
   it('starts in English and keeps an explicit Spanish choice', async () => {
     const user = userEvent.setup();
     const requestAnswer = vi.fn();

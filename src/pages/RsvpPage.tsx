@@ -4,6 +4,7 @@ import { RouteBadge } from '../components/RouteBadge';
 import { Icon } from '../components/Icon';
 import { LangToggle } from '../components/LangToggle';
 import { ToastProvider, useToast } from '../components/ToastProvider';
+import { deviceProbeOptions, probeDeviceModel } from '../ai/device';
 import type { Route } from '../ai/types';
 import { markLastPromptDetails } from '../debug/sessionLog';
 import { resolveWeddingInfo } from '../data/loadWeddingInfo';
@@ -223,6 +224,10 @@ function RsvpScreen() {
       alive = false;
     };
   }, [online]);
+
+  useEffect(() => {
+    void probeDeviceModel(deviceProbeOptions(lang));
+  }, [lang]);
 
   const review = Boolean(draft && (draft.ambiguous || draft.attending === 'maybe'));
 

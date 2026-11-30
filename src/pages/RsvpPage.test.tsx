@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import * as deviceProbe from '../ai/device';
 import type { SavedRsvp } from '../features/rsvp/save';
 import type { SavedSong } from '../features/song/save';
 import * as firebaseConfig from '../firebase/config';
@@ -79,6 +80,20 @@ function renderRsvp() {
 }
 
 describe('RsvpPage', () => {
+  it('probes the phone model with the UI language options', async () => {
+    const user = userEvent.setup();
+    const probe = vi.spyOn(deviceProbe, 'probeDeviceModel').mockResolvedValue('available');
+    renderRsvp();
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => {
+      expect(probe).toHaveBeenCalledWith(deviceProbe.deviceProbeOptions('en'));
+    });
+    await user.click(screen.getByRole('button', { name: /^ES$/ }));
+    await waitFor(() => {
+      expect(probe).toHaveBeenCalledWith(deviceProbe.deviceProbeOptions('es'));
+    });
+  });
+
   it('confirms extracted fields, saves requested songs preserving slots, and shows summary', async () => {
     const user = userEvent.setup();
     extractRsvp.mockResolvedValue({

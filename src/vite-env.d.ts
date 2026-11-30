@@ -22,7 +22,10 @@ interface ImportMeta {
 }
 
 interface LanguageModelGlobal {
-  availability: () => Promise<string>;
+  availability: (options: {
+    expectedInputs: { type: 'text'; languages: string[] }[];
+    expectedOutputs: { type: 'text'; languages: string[] }[];
+  }) => Promise<string>;
 }
 
 interface Window {

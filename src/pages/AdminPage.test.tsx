@@ -27,9 +27,13 @@ vi.mock('../firebase/client', () => ({
   initFirebase: () => ({ app: {}, auth: {}, db: {} }),
 }));
 
-vi.mock('../ai/device', () => ({
-  probeDeviceModel: vi.fn(async () => 'unavailable'),
-}));
+vi.mock('../ai/device', async () => {
+  const actual = await vi.importActual<typeof import('../ai/device')>('../ai/device');
+  return {
+    ...actual,
+    probeDeviceModel: vi.fn(async () => 'unavailable'),
+  };
+});
 
 vi.mock('../firebase/logs', () => ({
   fetchRecentLogs,
