@@ -9,6 +9,15 @@ import type { Route } from '../ai/types';
 import { markLastPromptDetails } from '../debug/sessionLog';
 import { resolveWeddingInfo } from '../data/loadWeddingInfo';
 import type { WeddingInfo } from '../data/types';
+import {
+  ALLERGEN_OPTIONS,
+  DIET_COPY,
+  DIET_OPTIONS,
+  MAX_MEAL_TAGS,
+  dietFormFromTags,
+  dietLabel,
+  tagsFromDietForm,
+} from '../features/rsvp/diet';
 import { extractRsvp } from '../features/rsvp/extract';
 import { sameExtraction, type RsvpExtraction } from '../features/rsvp/parse';
 import { saveRsvp, toSavedRsvp } from '../features/rsvp/save';
@@ -35,7 +44,6 @@ interface SubmittedSong {
 }
 
 const CODE_PATTERN = /^[A-Za-z0-9-]{4,40}$/;
-const MEALS = ['vegetarian', 'vegan', 'gluten_free', 'kids_menu'] as const;
 const MAX_SONGS = 3;
 
 const COPY = {
@@ -59,8 +67,6 @@ const COPY = {
     no: 'No podremos ir',
     party: '¿Cuántas personas?',
     kids: '¿Cuántos niños?',
-    meals: 'Comida',
-    allergy: 'Alergia (una palabra)',
     ride: '¿Necesitan transporte?',
     rideYes: 'Sí',
     rideNo: 'No',
@@ -82,7 +88,6 @@ const COPY = {
     detailsTab: 'Detalles',
     later: 'Esa parte llega después.',
     sections: 'Secciones',
-    labels: { vegetarian: 'Vegetariano', vegan: 'Vegano', gluten_free: 'Sin gluten', kids_menu: 'Menú infantil' },
     songsTitle: 'Canciones para el DJ',
     songsHint: 'Escribe hasta 3 canciones que quieras escuchar. Puedes dejarlas en blanco.',
     offlineQueue: 'Sin conexión: se enviará al volver',
@@ -122,8 +127,6 @@ const COPY = {
     no: 'We cannot make it',
     party: 'How many people?',
     kids: 'How many children?',
-    meals: 'Food',
-    allergy: 'Allergy (one word)',
     ride: 'Do you need a ride?',
     rideYes: 'Yes',
     rideNo: 'No',
@@ -145,7 +148,6 @@ const COPY = {
     detailsTab: 'Details',
     later: 'That part comes later.',
     sections: 'Sections',
-    labels: { vegetarian: 'Vegetarian', vegan: 'Vegan', gluten_free: 'Gluten free', kids_menu: 'Kids menu' },
     songsTitle: 'Songs for the DJ',
     songsHint: 'Add up to 3 songs you want to hear. You can leave them blank.',
     offlineQueue: 'Offline: will send when back online',
@@ -210,6 +212,8 @@ function RsvpScreen() {
   const [savingSongs, setSavingSongs] = useState(false);
   const [submittedSongs, setSubmittedSongs] = useState<SubmittedSong[]>([]);
   const copy = COPY[lang];
+  const diet = DIET_COPY[lang];
+  const atCap = draft ? tagsFromDietForm(draft.meal_restrictions, allergy).length >= MAX_MEAL_TAGS : false;
 
   useEffect(() => {
     let alive = true;
@@ -247,12 +251,14 @@ function RsvpScreen() {
         const blank = emptyDraft();
         setDraft(blank);
         setBaseline(blank);
+        setAllergy('');
         setUnread(true);
       } else {
-        setDraft(attempt.extraction);
-        setBaseline(attempt.extraction);
-        const allergyTag = attempt.extraction.meal_restrictions.find((tag) => tag.startsWith('allergy:'));
-        setAllergy(allergyTag ? allergyTag.slice('allergy:'.length) : '');
+        const form = dietFormFromTags(attempt.extraction.meal_restrictions);
+        const normalized = tagsFromDietForm(form.selected, form.other);
+        setDraft({ ...attempt.extraction, meal_restrictions: form.selected });
+        setBaseline({ ...attempt.extraction, meal_restrictions: normalized });
+        setAllergy(form.other);
       }
       setStep('confirm');
     } catch (caught) {
@@ -265,11 +271,7 @@ function RsvpScreen() {
 
   async function confirm() {
     if (!draft || !CODE_PATTERN.test(code.trim())) return;
-    const allergyTag = allergy.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-    const meals = [
-      ...draft.meal_restrictions.filter((tag) => !tag.startsWith('allergy:')),
-      ...(allergyTag ? [`allergy:${allergyTag}`] : []),
-    ];
+    const meals = tagsFromDietForm(draft.meal_restrictions, allergy);
     if (draft.attending !== 'yes' && draft.attending !== 'no' && draft.attending !== 'maybe') return;
     const next: RsvpExtraction = { ...draft, attending: draft.attending, meal_restrictions: meals };
     const edited =
@@ -388,10 +390,11 @@ function RsvpScreen() {
     setStep('success');
   }
 
-  function toggleMeal(tag: (typeof MEALS)[number]) {
+  function toggleMeal(tag: string) {
     setDraft((current) => {
       if (!current) return current;
       const has = current.meal_restrictions.includes(tag);
+      if (!has && tagsFromDietForm(current.meal_restrictions, allergy).length >= MAX_MEAL_TAGS) return current;
       return {
         ...current,
         meal_restrictions: has
@@ -526,28 +529,60 @@ function RsvpScreen() {
                 }
               />
             </section>
-            <section className="r-sec card">
-              <h2>{copy.meals}</h2>
-              <div className="chips">
-                {MEALS.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    className={`chip${draft.meal_restrictions.includes(tag) ? ' on' : ''}`}
-                    aria-pressed={draft.meal_restrictions.includes(tag)}
-                    onClick={() => toggleMeal(tag)}
-                  >
-                    {copy.labels[tag]}
-                  </button>
-                ))}
-              </div>
-              <label htmlFor="allergy">{copy.allergy}</label>
+            <section className="r-sec card" aria-labelledby="diet-title">
+              <h2 id="diet-title">{diet.section}</h2>
+              <fieldset className="diet-set">
+                <legend>{diet.diets}</legend>
+                <div className="chips">
+                  {DIET_OPTIONS.map((tag) => {
+                    const on = draft.meal_restrictions.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        role="checkbox"
+                        className={`chip${on ? ' on' : ''}`}
+                        aria-checked={on}
+                        disabled={!on && atCap}
+                        onClick={() => toggleMeal(tag)}
+                      >
+                        {diet.labels[tag]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <fieldset className="diet-set">
+                <legend>{diet.allergens}</legend>
+                <div className="chips">
+                  {ALLERGEN_OPTIONS.map((id) => {
+                    const tag = `allergy:${id}`;
+                    const on = draft.meal_restrictions.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        role="checkbox"
+                        className={`chip${on ? ' on' : ''}`}
+                        aria-checked={on}
+                        disabled={!on && atCap}
+                        onClick={() => toggleMeal(tag)}
+                      >
+                        {diet.labels[id]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <label htmlFor="allergy">{diet.other}</label>
               <input
                 id="allergy"
                 className="input"
                 value={allergy}
+                placeholder={diet.otherHint}
                 onChange={(event) => setAllergy(event.target.value)}
               />
+              {atCap ? <p className="hint">{diet.cap}</p> : null}
             </section>
             <section className="r-sec card">
               <button
@@ -661,15 +696,9 @@ function RsvpScreen() {
                 <dd>{draft.party_size ?? copy[draft.attending]}</dd>
               </div>
               <div>
-                <dt>{copy.meals}</dt>
+                <dt>{diet.section}</dt>
                 <dd>
-                  {draft.meal_restrictions
-                    .map((tag) =>
-                      tag in copy.labels
-                        ? copy.labels[tag as keyof typeof copy.labels]
-                        : tag.replace(/^allergy:/, ''),
-                    )
-                    .join(', ') || '—'}
+                  {draft.meal_restrictions.map((tag) => dietLabel(tag, lang)).join(', ') || '—'}
                 </dd>
               </div>
               <div>

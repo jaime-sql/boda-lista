@@ -3,13 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components/ToastProvider';
 import type { SavedSong } from '../features/song/save';
+import type { SavedRsvp } from '../features/rsvp/save';
 import { UI_LANG_KEY } from '../lib/uiLang';
 import { AdminPage } from './AdminPage';
 
-const { fetchSongs, fetchRecentLogs, fetchAllLogs } = vi.hoisted(() => ({
+const { fetchSongs, fetchRecentLogs, fetchAllLogs, fetchRsvps } = vi.hoisted(() => ({
   fetchSongs: vi.fn<() => Promise<SavedSong[]>>(),
   fetchRecentLogs: vi.fn(async () => []),
   fetchAllLogs: vi.fn(async () => []),
+  fetchRsvps: vi.fn<() => Promise<SavedRsvp[]>>(async () => []),
 }));
 
 vi.mock('firebase/auth', () => ({
@@ -44,9 +46,15 @@ vi.mock('../features/song/save', () => ({
   fetchSongs,
 }));
 
+vi.mock('../features/rsvp/save', () => ({
+  fetchRsvps,
+}));
+
 afterEach(() => {
   cleanup();
   fetchSongs.mockReset();
+  fetchRsvps.mockReset();
+  fetchRsvps.mockResolvedValue([]);
   fetchRecentLogs.mockClear();
   localStorage.removeItem(UI_LANG_KEY);
   vi.restoreAllMocks();
@@ -139,6 +147,75 @@ describe('AdminPage DJ playlist', () => {
     expect(createUrlSpy).toHaveBeenCalledOnce();
     expect(clickSpy).toHaveBeenCalledOnce();
     expect(revokeUrlSpy).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole('button', { name: 'Imprimir' }));
+    expect(printSpy).toHaveBeenCalledOnce();
+  });
+
+  it('lists dietary counts and households in the printable view and the CSV', async () => {
+    const user = userEvent.setup();
+    fetchSongs.mockResolvedValue([]);
+    fetchRsvps.mockResolvedValue([
+      {
+        household_id: 'FAM1',
+        attending: 'yes',
+        party_size: 2,
+        meal_restrictions: ['vegetarian', 'allergy:peanuts'],
+        kids_count: null,
+        needs_ride: null,
+        ambiguous: false,
+        edited: false,
+        ts: '2026-11-25T10:00:00.000Z',
+      },
+      {
+        household_id: 'FAM2',
+        attending: 'maybe',
+        party_size: 1,
+        meal_restrictions: ['allergy:dairy', 'allergy:kiwi'],
+        kids_count: null,
+        needs_ride: false,
+        ambiguous: false,
+        edited: false,
+        ts: '2026-11-25T10:05:00.000Z',
+      },
+    ]);
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:diet-csv';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+    render(
+      <ToastProvider>
+        <AdminPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Dietary needs' })).toBeTruthy();
+    expect(screen.getByText('Nuts')).toBeTruthy();
+    expect(screen.getAllByText('FAM1 · Yes').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('FAM2 · Maybe').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Lucía|Mendoza/)).toBeNull();
+
+    const section = document.querySelector('.diet-section');
+    expect(section?.className).not.toContain('no-print');
+
+    await user.click(screen.getByRole('button', { name: /^ES$/ }));
+    expect(await screen.findByRole('heading', { name: 'Alimentación' })).toBeTruthy();
+    expect(screen.getByText('Frutos secos')).toBeTruthy();
+    expect(screen.getAllByText('1 hogar').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('FAM1 · Sí').length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('button', { name: 'Descargar CSV de alimentación' }));
+    expect(blobs.length).toBe(1);
+    const csv = await blobs[0]?.text();
+    expect(csv).toContain('restriccion,etiqueta,hogares,codigos,asistencia');
+    expect(csv).toContain('allergy:nuts,Frutos secos,1,FAM1,yes');
+    expect(csv).toContain('allergy:kiwi,kiwi,1,FAM2,maybe');
+    expect(csv).not.toContain('Lucía');
 
     await user.click(screen.getByRole('button', { name: 'Imprimir' }));
     expect(printSpy).toHaveBeenCalledOnce();
