@@ -6,7 +6,7 @@ import type { FormEvent } from 'react';
 import { ask } from '../ai/hybrid';
 import { logSheetDecision } from '../ai/sheetLog';
 import type { AskContext, AskResult, FallbackReason, Route } from '../ai/types';
-import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
+import { deviceProbeOptions, probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import { Icon, Izote } from '../components/Icon';
 import { LangToggle } from '../components/LangToggle';
 import { OfflineBadge, RouteBadge } from '../components/RouteBadge';
@@ -274,7 +274,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
 
   useEffect(() => {
     let alive = true;
-    probeDeviceModel()
+    probeDeviceModel(deviceProbeOptions(lang))
       .then((status) => {
         if (alive) setDevice(status);
       })
@@ -284,7 +284,7 @@ export function GuestPage({ requestAnswer = ask, requestDedication = extractDedi
     return () => {
       alive = false;
     };
-  }, []);
+  }, [lang]);
 
   async function submit(text: string, topic: Topic | null) {
     const trimmed = text.trim();

@@ -49,11 +49,13 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AgentPlatformBackend, getGenerativeModel, InferenceMode } from 'firebase/ai';
 import { ToastProvider } from '../components/ToastProvider';
+import * as firebaseConfig from '../firebase/config';
 import { getFirebaseApp, getFirestoreDb, getOnDeviceFirebaseApp } from '../firebase/client';
 import { GuestPage } from '../pages/GuestPage';
 import type { AskResult } from './types';
 import * as device from './device';
-import { CLOUD_TIMEOUT_MS, ask, clearProbeCache, promptErrorCode, vertexLocation } from './hybrid';
+import { CLOUD_TIMEOUT_MS, PROBE_TIMEOUT_MS, ask, clearProbeCache, promptErrorCode, vertexLocation } from './hybrid';
+import { clearLastGuestFailure, getLastGuestFailure } from '../lib/guestFailure';
 import { isOfflineNow, latchOffline, resetOfflineLatch } from '../lib/online';
 
 const PROMPT = 'SECRET_PROMPT_TEXT';
@@ -122,6 +124,7 @@ describe('ask', () => {
     setDevice('available');
     setOnline(true);
     clearProbeCache();
+    clearLastGuestFailure();
     resetOfflineLatch();
     mocks.initializeDeviceModel.mockImplementation(() => Promise.resolve());
     mocks.generateContent.mockResolvedValue({
@@ -365,6 +368,117 @@ describe('ask', () => {
     expect(mocks.addDoc).toHaveBeenCalledOnce();
     release({ id: 'later' });
     await Promise.resolve();
+  });
+
+  it('probes availability with the on-device language options', async () => {
+    setOnline(false);
+    const availability = vi.fn(() => Promise.resolve('available'));
+    window.LanguageModel = { availability };
+    await ask('hola', { feature: 'guest_question', lang: 'es' });
+    expect(availability).toHaveBeenCalledWith({
+      expectedInputs: [{ type: 'text', languages: ['es'] }],
+      expectedOutputs: [{ type: 'text', languages: ['es'] }],
+    });
+    clearProbeCache();
+    availability.mockClear();
+    await ask('hello', { feature: 'guest_question', lang: 'en' });
+    expect(availability).toHaveBeenCalledWith({
+      expectedInputs: [{ type: 'text', languages: ['es', 'en'] }],
+      expectedOutputs: [{ type: 'text', languages: ['en'] }],
+    });
+  });
+
+  it('caches a real unavailable answer and does not probe again', async () => {
+    setOnline(false);
+    const availability = vi.fn(() => Promise.resolve('unavailable'));
+    window.LanguageModel = { availability };
+    const first = await ask('hola', { feature: 'guest_question', lang: 'en' });
+    const second = await ask('otra', { feature: 'guest_question', lang: 'en' });
+    expect(first.offline).toBe(true);
+    expect(second.offline).toBe(true);
+    expect(availability).toHaveBeenCalledTimes(1);
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+  });
+
+  it('does not cache a probe timeout, so the next ask can use the phone', async () => {
+    vi.useFakeTimers();
+    try {
+      setOnline(false);
+      const availability = vi.fn(() => new Promise<string>(() => undefined));
+      window.LanguageModel = { availability };
+      const pending = ask('hola', { feature: 'guest_question', lang: 'en' });
+      const captured = pending.then((result) => result);
+      await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
+      const first = await captured;
+      expect(first.offline).toBe(true);
+      expect(first.text).toContain('This phone has no assistant');
+      expect(mocks.generateContent).not.toHaveBeenCalled();
+      expect(availability).toHaveBeenCalledTimes(1);
+      expect(availability).toHaveBeenCalledWith({
+        expectedInputs: [{ type: 'text', languages: ['es', 'en'] }],
+        expectedOutputs: [{ type: 'text', languages: ['en'] }],
+      });
+
+      availability.mockResolvedValue('available');
+      const second = await ask('otra', { feature: 'guest_question', lang: 'en' });
+      expect(second.text).toBe(ANSWER);
+      expect(second.offline).toBeUndefined();
+      expect(availability).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stores a late availability answer after the probe times out', async () => {
+    vi.useFakeTimers();
+    try {
+      setOnline(false);
+      let release: (status: string) => void = () => undefined;
+      const availability = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
+          }),
+      );
+      window.LanguageModel = { availability };
+      const pending = ask('hola', { feature: 'guest_question', lang: 'en' });
+      await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
+      await expect(pending).resolves.toMatchObject({ offline: true });
+      release('available');
+      for (let step = 0; step < 10; step += 1) await Promise.resolve();
+      const second = await ask('otra', { feature: 'guest_question', lang: 'en' });
+      expect(second.text).toBe(ANSWER);
+      expect(availability).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('warns with the AIError code and keeps the prompt out of the debug panel', async () => {
+    setOnline(false);
+    setDevice('available');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(firebaseConfig, 'missingEnv').mockReturnValue([]);
+    const failure = Object.assign(new Error(`Local model failed ${PROMPT}`), {
+      name: 'FirebaseError',
+      code: 'api-not-enabled',
+    });
+    mocks.generateContent.mockRejectedValueOnce(failure);
+    const result = await ask(PROMPT, { feature: 'guest_question', lang: 'en', system: 'sistema' });
+    expect(result.offline).toBe(true);
+    expect(result.text).toContain('This phone has no assistant');
+    const warned = warn.mock.calls.flat().join(' ');
+    expect(warned).toContain('FirebaseError');
+    expect(warned).toContain('api-not-enabled');
+    expect(warned).toContain('Local model failed');
+    expect(warned).not.toContain(PROMPT);
+    expect(warned).not.toContain('sistema');
+    expect(errorSpy.mock.calls.flat().join(' ')).toBe(warned);
+    expect(getLastGuestFailure()).toBe(warned);
+    warn.mockRestore();
+    errorSpy.mockRestore();
+    vi.mocked(firebaseConfig.missingEnv).mockRestore();
   });
 
   it('reuses one session id', async () => {

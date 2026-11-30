@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FirebaseEnv } from '../firebase/config';
-import { guestFailureCopy, logGuestFailure, OFFLINE_NO_MODEL } from './guestFailure';
+import {
+  clearLastGuestFailure,
+  describeGuestFailure,
+  getLastGuestFailure,
+  guestFailureCopy,
+  logGuestFailure,
+  OFFLINE_NO_MODEL,
+  redactGuestError,
+} from './guestFailure';
 
 const complete: FirebaseEnv = {
   VITE_FIREBASE_API_KEY: 'api',
@@ -15,6 +23,7 @@ const complete: FirebaseEnv = {
 describe('logGuestFailure', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    clearLastGuestFailure();
   });
 
   it('names the missing REQUIRED_ENV variable', () => {
@@ -49,5 +58,28 @@ describe('logGuestFailure', () => {
     logGuestFailure(new Error('app-check/fetch-status-error'), complete);
     expect(spy).toHaveBeenCalledWith('app-check/fetch-status-error');
     expect(spy.mock.calls.flat().join(' ')).not.toContain('Firebase config');
+  });
+
+  it('keeps the AIError name and code, and drops prompt text, for the debug panel', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = Object.assign(new Error('Local LanguageModel API not available in this environment.'), {
+      name: 'FirebaseError',
+      code: 'api-not-enabled',
+    });
+    logGuestFailure(failure, complete);
+    const diagnostic =
+      'FirebaseError api-not-enabled Local LanguageModel API not available in this environment.';
+    expect(spy).toHaveBeenCalledWith(diagnostic);
+    expect(getLastGuestFailure()).toBe(diagnostic);
+
+    const leaked = Object.assign(new Error('failed SECRET_PROMPT and sistema'), {
+      name: 'FirebaseError',
+      code: 'api-not-enabled',
+    });
+    const safe = redactGuestError(leaked, ['sistema\n\nSECRET_PROMPT', 'SECRET_PROMPT', 'sistema']);
+    const redacted = describeGuestFailure(safe);
+    expect(redacted).toBe('FirebaseError api-not-enabled failed and');
+    expect(redacted).not.toContain('SECRET_PROMPT');
+    expect(redacted).not.toContain('sistema');
   });
 });

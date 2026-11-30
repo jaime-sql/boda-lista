@@ -1,6 +1,6 @@
 import { AgentPlatformBackend, getAI, getGenerativeModel, InferenceMode } from 'firebase/ai';
-import { probeDeviceModel, type DeviceAvailability } from './device';
-import { OFFLINE_NO_MODEL } from '../lib/guestFailure';
+import { deviceProbeOptions, probeDeviceModel, type DeviceAvailability, type DeviceCreateOptions } from './device';
+import { describeGuestFailure, logGuestFailure, OFFLINE_NO_MODEL, redactGuestError } from '../lib/guestFailure';
 import {
   classifyFallback,
   cloudModelName,
@@ -97,13 +97,9 @@ export function onDeviceLanguageConfig(
   };
 } {
   if (!enabled || (lang !== 'en' && lang !== 'es')) return {};
-  const outputLanguage = lang;
   return {
     onDeviceParams: {
-      createOptions: {
-        expectedInputs: [{ type: 'text', languages: outputLanguage === 'en' ? ['es', 'en'] : ['es'] }],
-        expectedOutputs: [{ type: 'text', languages: [outputLanguage] }],
-      },
+      createOptions: deviceProbeOptions(lang),
     },
   };
 }
@@ -159,41 +155,60 @@ function safeLog(entry: PromptLog): void {
     });
 }
 
-const PROBE_TIMEOUT_MS = 1000;
-let cachedProbe: DeviceAvailability | null = null;
-let probeInflight: Promise<DeviceAvailability> | null = null;
+export const PROBE_TIMEOUT_MS = 3000;
+const cachedProbe = new Map<string, DeviceAvailability>();
+const probeInflight = new Map<string, Promise<DeviceAvailability>>();
 
 export function clearProbeCache(): void {
-  cachedProbe = null;
-  probeInflight = null;
+  cachedProbe.clear();
+  probeInflight.clear();
 }
 
-function probeWithCap(): Promise<DeviceAvailability> {
-  if (cachedProbe) return Promise.resolve(cachedProbe);
-  if (probeInflight) return probeInflight;
-  probeInflight = new Promise((resolve) => {
-    let settled = false;
-    const finish = (status: DeviceAvailability) => {
-      cachedProbe = status;
-      if (settled) return;
-      settled = true;
-      resolve(status);
-    };
-    const timer = setTimeout(() => finish('unavailable'), PROBE_TIMEOUT_MS);
-    void probeDeviceModel()
-      .then((status) => {
-        clearTimeout(timer);
-        finish(status);
-      })
-      .catch(() => {
-        clearTimeout(timer);
-        finish('unavailable');
-      })
-      .finally(() => {
-        probeInflight = null;
-      });
+function probeCacheKey(options: DeviceCreateOptions): string {
+  return JSON.stringify(options);
+}
+
+function askProbeOptions(lang: AskContext['lang']): DeviceCreateOptions {
+  return deviceProbeOptions(lang === 'en' ? 'en' : 'es');
+}
+
+function probeWithCap(options: DeviceCreateOptions): Promise<DeviceAvailability> {
+  const key = probeCacheKey(options);
+  const cached = cachedProbe.get(key);
+  if (cached) return Promise.resolve(cached);
+  const inflight = probeInflight.get(key);
+  if (inflight) return inflight;
+
+  let settle: (status: DeviceAvailability) => void = () => undefined;
+  const promise = new Promise<DeviceAvailability>((resolve) => {
+    settle = resolve;
   });
-  return probeInflight;
+  probeInflight.set(key, promise);
+
+  let settled = false;
+  const finish = (status: DeviceAvailability, store: boolean) => {
+    if (store) cachedProbe.set(key, status);
+    if (settled) return;
+    settled = true;
+    if (!store && probeInflight.get(key) === promise) probeInflight.delete(key);
+    settle(status);
+  };
+
+  const timer = setTimeout(() => finish('unavailable', false), PROBE_TIMEOUT_MS);
+  void probeDeviceModel(options)
+    .then((status) => {
+      clearTimeout(timer);
+      finish(status, true);
+    })
+    .catch(() => {
+      clearTimeout(timer);
+      finish('unavailable', false);
+    })
+    .finally(() => {
+      if (probeInflight.get(key) === promise) probeInflight.delete(key);
+    });
+
+  return promise;
 }
 
 function errorText(error: unknown): string {
@@ -304,15 +319,20 @@ async function answerOnDevice(prompt: string, context: AskContext): Promise<AskR
       throw error;
     }
     if (shouldLatchOffline(error)) latchOffline();
+    const safe = redactGuestError(error, [fullPrompt, prompt, context.system ?? '']);
+    console.warn(describeGuestFailure(safe));
+    logGuestFailure(safe);
     return offlineResult(context, inputChars, latencyMs);
   }
 }
 
 async function answerOffline(prompt: string, context: AskContext): Promise<AskResult> {
-  if (cachedProbe !== null && cachedProbe !== 'available') {
+  const options = askProbeOptions(context.lang);
+  const cached = cachedProbe.get(probeCacheKey(options));
+  if (cached !== undefined && cached !== 'available') {
     return offlineResult(context, prompt.length, 0);
   }
-  const deviceStatus = cachedProbe ?? (await probeWithCap());
+  const deviceStatus = cached ?? (await probeWithCap(options));
   if (deviceStatus !== 'available') {
     return offlineResult(context, prompt.length, 0);
   }
@@ -367,7 +387,7 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   const cloudModel = cloudModelName();
   const thresholds = thresholdsFor(context.feature);
   const online = true;
-  const deviceStatus = await probeWithCap();
+  const deviceStatus = await probeWithCap(askProbeOptions(context.lang));
   const app = getFirebaseApp();
   // firebase 13 removed VertexAIBackend. AgentPlatformBackend is that Vertex / Agent Platform API.
   const ai = getAI(app, { backend: new AgentPlatformBackend(vertexLocation()) });

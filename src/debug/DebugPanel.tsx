@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
+import { deviceProbeOptions, probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import { appCheckTokenPresence } from '../firebase/client';
+import { getLastGuestFailure, subscribeGuestFailure } from '../lib/guestFailure';
+import { readUiLang } from '../lib/uiLang';
 import { useOnline } from '../lib/useOnline';
 import { RouteBadge } from '../components/RouteBadge';
 import { EmptyState, ErrorState, LoadingSkeleton, OfflineState } from '../components/ScreenState';
@@ -18,9 +20,14 @@ function useLastLog(): LocalPromptLog | null {
   return useSyncExternalStore(subscribeLastPromptLog, getLastPromptLog, () => null);
 }
 
+function useLastGuestFailure(): string | null {
+  return useSyncExternalStore(subscribeGuestFailure, getLastGuestFailure, () => null);
+}
+
 export function DebugPanel() {
   const online = useOnline();
   const lastLog = useLastLog();
+  const guestFailure = useLastGuestFailure();
   const [device, setDevice] = useState<DeviceAvailability | null>(null);
   const [tokenPresence, setTokenPresence] = useState<'yes' | 'no' | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -33,7 +40,7 @@ export function DebugPanel() {
   useEffect(() => {
     let alive = true;
     setStatus('loading');
-    Promise.all([probeDeviceModel(), appCheckTokenPresence()])
+    Promise.all([probeDeviceModel(deviceProbeOptions(readUiLang())), appCheckTokenPresence()])
       .then(([nextDevice, presence]) => {
         if (!alive) return;
         setDevice(nextDevice);
@@ -85,6 +92,12 @@ export function DebugPanel() {
           title="Todavía no hay un registro en esta sesión"
           detail="Cuando alguien pregunte, aquí verás el id del documento y los campos de analytics."
         />
+      ) : null}
+      {guestFailure ? (
+        <div className="card pad stack gap-2">
+          <h3 className="section-title">Último error</h3>
+          <p>{guestFailure}</p>
+        </div>
       ) : null}
       {lastLog ? (
         <div className="card pad stack gap-2">

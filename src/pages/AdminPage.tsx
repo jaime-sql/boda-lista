@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { probeDeviceModel, type DeviceAvailability } from '../ai/device';
+import { deviceProbeOptions, probeDeviceModel, type DeviceAvailability } from '../ai/device';
 import type { PromptLog } from '../ai/types';
 import { Icon } from '../components/Icon';
 import { InfoDialog } from '../components/InfoDialog';
@@ -198,7 +198,7 @@ export function AdminPage() {
   useEffect(() => {
     let alive = true;
     setDevice('loading');
-    probeDeviceModel()
+    probeDeviceModel(deviceProbeOptions(lang))
       .then((status) => {
         if (alive) setDevice(status);
       })
@@ -208,7 +208,7 @@ export function AdminPage() {
     return () => {
       alive = false;
     };
-  }, [reload]);
+  }, [reload, lang]);
 
   useEffect(() => {
     const services = initFirebase();
