@@ -106,6 +106,37 @@ describe('guest prompt', () => {
     expect(showLowConfidenceLabel(1)).toBe(false);
   });
 
+  it('strips a trailing brace or bracket score and keeps braces in the sentence', () => {
+    expect(parseGuestModelAnswer('The ceremony is at 16:00 at Jardín Principal. {1, 1}')).toEqual({
+      answer: 'The ceremony is at 16:00 at Jardín Principal.',
+      confidence: null,
+    });
+    expect(parseGuestModelAnswer('The ceremony is at 16:00. {1}')).toEqual({
+      answer: 'The ceremony is at 16:00.',
+      confidence: 1,
+    });
+    expect(parseGuestModelAnswer('The ceremony is at 16:00. [0.9]')).toEqual({
+      answer: 'The ceremony is at 16:00.',
+      confidence: 0.9,
+    });
+    expect(parseGuestModelAnswer('The ceremony is at 16:00. {confidence: 1}')).toEqual({
+      answer: 'The ceremony is at 16:00.',
+      confidence: 1,
+    });
+    expect(parseGuestModelAnswer('The ceremony is at 16:00. {2}')).toEqual({
+      answer: 'The ceremony is at 16:00.',
+      confidence: null,
+    });
+    expect(parseGuestModelAnswer('The ceremony is at {1} 16:00.')).toEqual({
+      answer: 'The ceremony is at {1} 16:00.',
+      confidence: null,
+    });
+    expect(parseGuestModelAnswer('See the map {Jardín Principal}.')).toEqual({
+      answer: 'See the map {Jardín Principal}.',
+      confidence: null,
+    });
+  });
+
   it('selects facts and the answer instruction from the UI language', () => {
     const sheet = wedding as WeddingInfo;
     const english = buildQaUserTurn({ question: 'What can we give as a gift?', lang: 'en', sheet });

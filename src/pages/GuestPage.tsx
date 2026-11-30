@@ -40,6 +40,7 @@ import {
 } from '../features/qa/sheetView';
 import { extractDedication, type DedicationAttempt } from '../features/song/dedication';
 import { saveSong, songHouseholdId, toSavedSong } from '../features/song/save';
+import { isOfflineNow } from '../lib/online';
 import { getSessionId } from '../lib/session';
 import { useOnline } from '../lib/useOnline';
 
@@ -230,7 +231,7 @@ function isUnknownAnswer(text: string): boolean {
 }
 
 export function GuestPage({ requestAnswer = ask, requestDedication = extractDedication }: GuestPageProps) {
-  const online = useOnline();
+  const online = useOnline() && !isOfflineNow();
   const navigate = useNavigate();
   const location = useLocation();
   const publish = useToast();

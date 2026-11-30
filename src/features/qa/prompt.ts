@@ -99,18 +99,50 @@ function cleanupAnswer(text: string): string {
     .trim();
 }
 
+const TRAILING_SCORE_GROUP = /(?:\{([^{}]*)\}|\[([^\[\]]*)\])\s*$/;
+const SCORE_NUMBER = String.raw`(?:\d+\.\d+|\d+|\.\d+)`;
+const ONLY_SCORE_NUMBERS = new RegExp(`^${SCORE_NUMBER}(?:\\s*,\\s*${SCORE_NUMBER})*$`);
+const SCORE_CONFIDENCE_KEY = new RegExp(`^confidence\\s*[:=]\\s*(${SCORE_NUMBER})$`, 'i');
+
+/** A 0-1 score, or null when the group is numeric metadata without one score. */
+function readTrailingScore(inner: string): { confidence: number | null } | null {
+  const text = inner.trim();
+  const keyed = SCORE_CONFIDENCE_KEY.exec(text);
+  if (keyed) {
+    const value = Number(keyed[1]);
+    return { confidence: Number.isFinite(value) && value >= 0 && value <= 1 ? value : null };
+  }
+  if (!ONLY_SCORE_NUMBERS.test(text)) return null;
+  const parts = text.split(/\s*,\s*/);
+  if (parts.length !== 1) return { confidence: null };
+  const value = Number(parts[0]);
+  return { confidence: Number.isFinite(value) && value >= 0 && value <= 1 ? value : null };
+}
+
+/** Drops one trailing brace or bracket group of numbers or a confidence key. Groups earlier in the sentence stay. */
+function stripTrailingScore(text: string, confidence: number | null): GuestModelAnswer {
+  const match = TRAILING_SCORE_GROUP.exec(text);
+  if (!match) return { answer: text.trim(), confidence };
+  const score = readTrailingScore(match[1] ?? match[2] ?? '');
+  if (!score) return { answer: text.trim(), confidence };
+  return {
+    answer: cleanupAnswer(text.slice(0, match.index)),
+    confidence: confidence !== null ? confidence : score.confidence,
+  };
+}
+
 /** Removes `confidence: <number>` (any case, wrappers, or trailing metadata) from visible text. */
 export function stripConfidence(text: string): GuestModelAnswer {
   const hits = findConfidenceHits(text);
-  if (hits.length === 0) return { answer: text.trim(), confidence: null };
+  if (hits.length === 0) return stripTrailingScore(text, null);
   const confidence = [...hits].reverse().find((hit) => hit.value !== null)?.value ?? null;
   const last = hits[hits.length - 1];
-  if (!last) return { answer: text.trim(), confidence };
+  if (!last) return stripTrailingScore(text, confidence);
   if (isTrailingMetadata(text.slice(last.end))) {
     const earlier = hits.filter((hit) => hit.end <= last.start);
-    return { answer: cleanupAnswer(removeHits(text.slice(0, last.start), earlier)), confidence };
+    return stripTrailingScore(cleanupAnswer(removeHits(text.slice(0, last.start), earlier)), confidence);
   }
-  return { answer: cleanupAnswer(removeHits(text, hits)), confidence };
+  return stripTrailingScore(cleanupAnswer(removeHits(text, hits)), confidence);
 }
 
 function removeHits(text: string, hits: ConfidenceHit[]): string {

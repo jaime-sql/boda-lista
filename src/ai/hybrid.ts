@@ -30,6 +30,8 @@ type HybridModel = {
 
 export const AI_TIMEOUT_MS = 8000;
 export const CLOUD_TIMEOUT_MS = 3000;
+/** Cold Nano creates a session before the first token. Cloud calls keep the shorter limits. */
+export const ON_DEVICE_TIMEOUT_MS = 20000;
 
 export class AiTimeoutError extends Error {
   readonly code = 'timeout';
@@ -276,7 +278,10 @@ async function answerOnDevice(prompt: string, context: AskContext): Promise<AskR
       mode: InferenceMode.ONLY_ON_DEVICE,
       ...onDeviceLanguageConfig(context.lang, true),
     }) as HybridModel;
-    const result = await withTimeout((signal) => model.generateContent(fullPrompt, { signal }), AI_TIMEOUT_MS);
+    const result = await withTimeout(
+      (signal) => model.generateContent(fullPrompt, { signal }),
+      ON_DEVICE_TIMEOUT_MS,
+    );
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
     const text = readText(result.response);
     const plan = planRoute({
@@ -441,7 +446,12 @@ export async function ask(prompt: string, context: AskContext): Promise<AskResul
   const started = performance.now();
 
   try {
-    const limit = deviceStatus === 'available' ? AI_TIMEOUT_MS : CLOUD_TIMEOUT_MS;
+    const limit =
+      mode === InferenceMode.ONLY_ON_DEVICE
+        ? ON_DEVICE_TIMEOUT_MS
+        : deviceStatus === 'available'
+          ? AI_TIMEOUT_MS
+          : CLOUD_TIMEOUT_MS;
     const result = await withTimeout((signal) => model.generateContent(fullPrompt, { signal }), limit);
     const latencyMs = Math.max(0, Math.round(performance.now() - started));
     const text = readText(result.response);
