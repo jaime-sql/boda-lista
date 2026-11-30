@@ -1076,7 +1076,7 @@ def question_facts(info: dict) -> list[dict]:
     require_source(details_en, "22:00")
     require_source(details_en, "01:15")
     require_source(details_en, "Centro Comercial El Encuentro")
-    require_source(details_en, "estacionamiento norte")
+    require_source(details_en, "north parking lot")
     require_source(details_en, "20 minutes")
     require_source(details_en, "highway shoulder")
     require_source(info_blob, "25-minute")
@@ -1097,6 +1097,10 @@ def question_facts(info: dict) -> list[dict]:
     require_source(gifts["details"], "viaje de novios")
     require_source(gifts["notes"], "Money envelopes")
     require_source(gifts["notes"], "no public gift registry")
+    require_source(gifts["notes"], "honeymoon")
+    require_source(gifts["notes"], "by transfer")
+    require_source(info_blob, "Welcome water and coffee")
+    require_source(info_blob, "The shuttle service ends at 01:15")
 
     return [
         {

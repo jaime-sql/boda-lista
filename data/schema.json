@@ -236,7 +236,11 @@
         "time": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
         "title": { "type": "string", "minLength": 1 },
         "place": { "type": "string" },
-        "notes": { "type": "string" }
+        "notes": { "type": "string" },
+        "notes_en": {
+          "type": "string",
+          "description": "English schedule note. Same fact as notes."
+        }
       }
     },
     "info_block": {
@@ -248,7 +252,7 @@
         "details": { "type": "string" },
         "details_en": {
           "type": "string",
-          "description": "English details. Same facts as details: times stay HH:MM and place names stay unchanged."
+          "description": "English details. Same facts as details. Times stay HH:MM. Branded place names stay unchanged."
         },
         "notes": { "type": "string" }
       }

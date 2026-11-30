@@ -163,7 +163,8 @@ def test_wedding_info_sheet_is_bilingual_for_venue_and_parking():
         assert "salón cubierto" in notes_es and "llueve" in notes_es
         assert "estacionamiento norte" in details and "15:00" in details and "01:15" in details
         assert "Centro Comercial El Encuentro" in details_en
-        assert "estacionamiento norte" in details_en
+        assert "north parking lot" in details_en
+        assert "estacionamiento norte" not in details_en
         assert "15:00" in details_en and "19:00" in details_en
         assert "22:00" in details_en and "01:15" in details_en
         assert "20 minutes" in details_en and "highway shoulder" in details_en

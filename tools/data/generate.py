@@ -108,13 +108,25 @@ def build_wedding_info() -> dict:
             ),
         },
         "schedule": [
-            {"time": "15:30", "title": "Llegada de invitados / Guest arrival", "place": "Patio de ceibas", "notes": "Agua y café de bienvenida."},
+            {
+                "time": "15:30",
+                "title": "Llegada de invitados / Guest arrival",
+                "place": "Patio de ceibas",
+                "notes": "Agua y café de bienvenida.",
+                "notes_en": "Welcome water and coffee.",
+            },
             {"time": "16:00", "title": "Ceremonia / Ceremony", "place": "Jardín Principal"},
             {"time": "17:30", "title": "Cóctel / Cocktail hour", "place": "Terraza de los Izotes"},
             {"time": "18:30", "title": "Cena y recepción / Dinner and reception", "place": "Salón El Encanto"},
             {"time": "20:00", "title": "Baile de los novios / First dance", "place": "Salón El Encanto"},
             {"time": "21:00", "title": "Pastel y brindis / Cake and toast", "place": "Salón El Encanto"},
-            {"time": "01:00", "title": "Cierre / End of celebration", "place": "Salón El Encanto", "notes": "El servicio de shuttle cierra a las 01:15."},
+            {
+                "time": "01:00",
+                "title": "Cierre / End of celebration",
+                "place": "Salón El Encanto",
+                "notes": "El servicio de shuttle cierra a las 01:15.",
+                "notes_en": "The shuttle service ends at 01:15.",
+            },
         ],
         "dress_code": {
             "summary": "Formal de cóctel.",
@@ -133,8 +145,8 @@ def build_wedding_info() -> dict:
                 "y de regreso entre 22:00 y 01:15. No estacionar en el hombro de la carretera."
             ),
             "details_en": (
-                "Valet operates from 15:00. A free shuttle runs from the north lot of "
-                "Centro Comercial El Encuentro (estacionamiento norte) every 20 minutes from 15:00 to 19:00, "
+                "Valet operates from 15:00. A free shuttle runs from the north parking lot of "
+                "Centro Comercial El Encuentro every 20 minutes from 15:00 to 19:00, "
                 "and returns between 22:00 and 01:15. Do not park on the highway shoulder."
             ),
             "notes": "Do not park on the highway shoulder. The last shuttle back leaves at 1:15 a.m.",
@@ -146,7 +158,12 @@ def build_wedding_info() -> dict:
                 "Si desean contribuir al viaje de novios, pueden hacerlo en el sobre o por transferencia "
                 "a la cuenta que indicará la coordinadora el día del evento. No hay mesa de regalos pública."
             ),
-            "notes": "Money envelopes are preferred. There is no public gift registry. Please do not bring appliances.",
+            "notes": (
+                "Money envelopes are preferred. Please do not bring appliances. "
+                "If you would like to contribute to the honeymoon, you can do so in the envelope "
+                "or by transfer to the account the coordinator will indicate on the day of the event. "
+                "There is no public gift registry."
+            ),
         },
         "contacts": [
             {
@@ -194,7 +211,8 @@ def build_info_sheet_md(info: dict) -> str:
     ]
     for item in info["schedule"]:
         extra = f" — {item['place']}" if item.get("place") else ""
-        note = f" ({item['notes']})" if item.get("notes") else ""
+        note_bits = [part for part in (item.get("notes"), item.get("notes_en")) if part]
+        note = f" ({' / '.join(note_bits)})" if note_bits else ""
         lines.append(f"- {item['time']} {item['title']}{extra}{note}")
     for key, title in (("dress_code", "Dress code"), ("parking", "Parking"), ("gifts", "Gifts")):
         block = info[key]

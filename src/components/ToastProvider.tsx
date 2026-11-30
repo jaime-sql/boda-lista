@@ -23,7 +23,9 @@ type ToastProviderProps = {
 
 export function ToastProvider({ children }: ToastProviderProps) {
   const [toasts, setToasts] = useState<ToastRecord[]>([]);
-  const closeLabel = readUiLang() === 'en' ? 'Close' : 'Cerrar';
+  const lang = readUiLang();
+  const closeLabel = lang === 'en' ? 'Close' : 'Cerrar';
+  const regionLabel = lang === 'en' ? 'Notices' : 'Avisos';
 
   function publish(toast: ToastMessage) {
     const id = crypto.randomUUID();
@@ -36,7 +38,7 @@ export function ToastProvider({ children }: ToastProviderProps) {
 
   return (
     <ToastContext.Provider value={publish}>
-      <Toast.Provider duration={8000} label="Avisos">
+      <Toast.Provider duration={8000} label={regionLabel}>
         {children}
         {toasts.map((toast) => (
           <Toast.Root key={toast.id} className="toast" onOpenChange={(open) => !open && dismiss(toast.id)}>
@@ -45,7 +47,7 @@ export function ToastProvider({ children }: ToastProviderProps) {
             <Toast.Close className="button button-secondary">{closeLabel}</Toast.Close>
           </Toast.Root>
         ))}
-        <Toast.Viewport className="toast-viewport" />
+        <Toast.Viewport className="toast-viewport" label={regionLabel} />
       </Toast.Provider>
     </ToastContext.Provider>
   );

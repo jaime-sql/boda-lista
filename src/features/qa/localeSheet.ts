@@ -34,6 +34,18 @@ function looksSpanish(text: string): boolean {
   return /[¿¡áéíóúüñ]/i.test(text) || /\b(el|la|los|las|una|unos|de|del|que|por|para|con|novios)\b/i.test(text);
 }
 
+/** English schedule notes live in notes_en. Spanish notes stay on the Spanish sheet. */
+export function scheduleNoteForLocale(item: ScheduleItem, lang: UiLang): string {
+  const spanish = clean(item.notes);
+  const english = clean(item.notes_en);
+  if (lang === 'en') {
+    if (english) return english;
+    if (spanish && looksSpanish(spanish)) return '';
+    return spanish;
+  }
+  return spanish;
+}
+
 function blockForLocale(block: InfoBlock | undefined, lang: UiLang): InfoBlock {
   const summary = clean(block?.summary);
   const details = clean(block?.details);
@@ -50,13 +62,14 @@ function blockForLocale(block: InfoBlock | undefined, lang: UiLang): InfoBlock {
 
 function scheduleForLocale(items: ScheduleItem[], lang: UiLang): ScheduleItem[] {
   return items.map((item) => {
-    const titled = { ...item, title: labelForLocale(item.title, lang) };
-    if (lang === 'en' && titled.notes && looksSpanish(titled.notes)) {
-      const next = { ...titled };
-      delete next.notes;
-      return next;
+    const titled: ScheduleItem = { ...item, title: labelForLocale(item.title, lang) };
+    delete titled.notes_en;
+    const note = scheduleNoteForLocale(item, lang);
+    if (!note) {
+      delete titled.notes;
+      return titled;
     }
-    return titled;
+    return { ...titled, notes: note };
   });
 }
 

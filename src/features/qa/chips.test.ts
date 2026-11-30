@@ -11,8 +11,22 @@ const info = pack as WeddingInfo;
 
 const PRESENT: Record<ChipTopic, { es: string[]; en: string[] }> = {
   schedule: {
-    es: ['Horario:', '16:00', 'Ceremonia', 'Jardín Principal', '01:15'],
-    en: ['Schedule:', '16:00', 'Ceremony', 'Jardín Principal', '01:15'],
+    es: [
+      'Horario:',
+      '16:00',
+      'Ceremonia',
+      'Jardín Principal',
+      'Agua y café de bienvenida.',
+      'El servicio de shuttle cierra a las 01:15.',
+    ],
+    en: [
+      'Schedule:',
+      '16:00',
+      'Ceremony',
+      'Jardín Principal',
+      'Welcome water and coffee.',
+      'The shuttle service ends at 01:15.',
+    ],
   },
   venue: {
     es: [
@@ -41,7 +55,7 @@ const PRESENT: Record<ChipTopic, { es: string[]; en: string[] }> = {
       'Parking:',
       '15:00',
       '20 minutes',
-      'estacionamiento norte',
+      'north parking lot',
       'Centro Comercial El Encuentro',
       'Do not park on the highway shoulder.',
       '1:15 a.m.',
@@ -49,7 +63,7 @@ const PRESENT: Record<ChipTopic, { es: string[]; en: string[] }> = {
   },
   gifts: {
     es: ['Regalos:', 'Lluvia de sobres.'],
-    en: ['Gifts:', 'Money envelopes are preferred.'],
+    en: ['Gifts:', 'Money envelopes are preferred.', 'contribute to the honeymoon', 'by transfer'],
   },
   contacts: {
     es: ['Contactos:', 'Elena Castro', '5550-0101', 'Roberto Solís'],

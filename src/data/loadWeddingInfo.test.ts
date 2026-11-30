@@ -76,7 +76,8 @@ describe('wedding info loader', () => {
     expect(loaded.parking.details).toContain('estacionamiento norte');
     expect(loaded.parking.details).toContain('15:00');
     expect(loaded.parking.details).toContain('01:15');
-    expect(loaded.parking.details_en).toContain('estacionamiento norte');
+    expect(loaded.parking.details_en).toContain('north parking lot');
+    expect(loaded.parking.details_en).not.toContain('estacionamiento norte');
     expect(loaded.parking.details_en).toContain('Centro Comercial El Encuentro');
     expect(loaded.parking.details_en).toContain('15:00');
     expect(loaded.parking.details_en).toContain('01:15');
